@@ -973,13 +973,11 @@ class MediaWikiPage:
 
         last_cont = {}
         results = {}
-        idx = 0
         while True:
             params = query_params.copy()
             params.update(last_cont)
 
             request = self.mediawiki.wiki_request(params)
-            idx += 1
 
             if "query" not in request:
                 break

@@ -33,8 +33,10 @@ _NON_TEXT = (
 
 
 def html_to_text(html: str) -> str:
-    """Convert parsed page HTML into plain text resembling TextExtracts output, including
-    `== Heading ==` section markers so that section parsing works the same way"""
+    """Convert parsed page HTML into plain text resembling TextExtracts output.
+
+    Headings become `== Heading ==` section markers so that section parsing works the same way.
+    """
     soup = BeautifulSoup(html or "", "html.parser")
     for elm in soup.select(_NON_TEXT):
         if not getattr(elm, "decomposed", False):
@@ -657,10 +659,13 @@ class MediaWikiPage:
         return self._parse_section_links(id_tag) if id_tag is not None else None
 
     def _headlines(self) -> list[Tag]:
-        """The elements carrying section titles and ids; supports both the legacy
-        `<h2><span class="mw-headline" id=..>` markup and the MediaWiki 1.43+
-        `<div class="mw-heading"><h2 id=..>` markup"""
-        assert self._soup is not None
+        """Return the elements carrying section titles and ids.
+
+        Supports both the legacy `<h2><span class="mw-headline" id=..>` markup and the MediaWiki 1.43+
+        `<div class="mw-heading"><h2 id=..>` markup.
+        """
+        if not self._soup:
+            self._soup = BeautifulSoup(self.html, "html.parser")
         heads = self._soup.find_all("span", class_="mw-headline")
         for wrapper in self._soup.find_all("div", class_="mw-heading"):
             heading = wrapper.find(_HEADINGS)

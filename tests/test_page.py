@@ -355,6 +355,13 @@ class TestHtmlParsing(VCRTestCase):
         self.assertTrue(all(links is not None for links in found))
         self.assertTrue(any(found))
 
+    def test_headlines_parses_html_on_demand(self):
+        """the section headings are found even before anything else has parsed the page HTML"""
+        page = site().page("Rubber duck", auto_suggest=False)
+        self.assertIsNone(page._soup)
+        headings = [heading.get_text() for heading in page._headlines()]
+        self.assertIn("See also", headings)
+
     def test_section_links_no_html(self):
         page = site().page(BPP)
         page._html = ""

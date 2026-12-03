@@ -5,6 +5,7 @@ MediaWiki class module
 # MIT License
 # Author: Tyler Barrus (barrust@gmail.com)
 
+import re
 import time
 from datetime import datetime, timedelta
 from decimal import Decimal, DecimalException
@@ -18,6 +19,7 @@ from mediawiki.configuraton import VERSION, Configuration, HTTPAuthenticator
 from mediawiki.exceptions import (
     HTTPTimeoutError,
     MediaWikiAPIURLError,
+    MediaWikiBaseException,
     MediaWikiCategoryTreeError,
     MediaWikiException,
     MediaWikiForbidden,
@@ -79,7 +81,6 @@ class MediaWiki:
     ):
         """Init Function"""
         self._version = VERSION
-        url.format(lang=lang.lower())
         self._config = Configuration(
             lang=lang,
             api_url=url.format(lang=lang.lower()),
@@ -337,9 +338,11 @@ class MediaWiki:
             "format": "json",
         }
         token_res = self._get_response(params)
-        if "query" in token_res and "tokens" in token_res["query"]:
-            token = token_res["query"]["tokens"]["logintoken"]
-        else:
+        token = token_res.get("query", {}).get("tokens", {}).get("logintoken")
+        self._is_logged_in = False
+        if token is None:
+            if strict:
+                raise MediaWikiLoginError("MediaWiki login failure: unable to retrieve a login token")
             return False
 
         params = {
@@ -351,11 +354,11 @@ class MediaWiki:
         }
 
         res = self._post_response(params)
-        if res["login"]["result"] == "Success":
+        login = res.get("login", {})
+        if login.get("result") == "Success":
             self._is_logged_in = True
             return True
-        self._is_logged_in = False
-        reason = res["login"]["reason"]
+        reason = login.get("reason") or res.get("error", {}).get("info") or login.get("result", "unknown reason")
         if strict:
             raise MediaWikiLoginError(f"MediaWiki login failure: {reason}")
         return False
@@ -385,17 +388,21 @@ class MediaWiki:
         self._config.api_url = api_url.format(lang=self._config.lang)
         self._config.username = username
         self._config.password = password
-        self._is_logged_in = False
+        # new site: drop cookies / login state from the previous site
+        self._reset_session()
         try:
             if self._config.username is not None and self._config.password is not None:
                 self.login(self._config.username, self._config.password)
             self._get_site_info()
             self.__supported_languages = None  # reset this
             self.__available_languages = None  # reset this
-        except (rex.ConnectTimeout, MediaWikiException) as exc:
+        except (rex.RequestException, MediaWikiBaseException) as exc:
             # reset api url and lang in the event that the exception was caught
             self._config.api_url = old_api_url
             self._config.lang = old_lang
+            self._reset_session()
+            if isinstance(exc, MediaWikiLoginError):
+                raise
             raise MediaWikiAPIURLError(api_url) from exc
         self.clear_memoized()
 
@@ -548,11 +555,9 @@ class MediaWiki:
             String or None: Suggested page title or **None** if no suggestion found
         """
         res, suggest = self.search(query, results=1, suggestion=True)
-        try:
-            title = res[0] or suggest
-        except IndexError:  # page doesn't exist
-            title = None
-        return title
+        if res:
+            return res[0]
+        return suggest or None  # no hits; fall back to the "did you mean" suggestion, if any
 
     @memoize
     def geosearch(
@@ -605,7 +610,7 @@ class MediaWiki:
         params = {"list": "geosearch", "gsradius": radius, "gslimit": limit}
         if title is not None:
             if auto_suggest:
-                title = self.suggest(title)
+                title = self._resolve_title(title)
             params["gspage"] = title
         else:
             lat = test_lat_long(latitude)
@@ -676,7 +681,7 @@ class MediaWiki:
         query_params = {
             "list": "prefixsearch",
             "pssearch": prefix,
-            "pslimit": ("max" if (results > 500 or results is None) else results),
+            "pslimit": ("max" if (results is None or results > 500) else results),
             "psnamespace": 0,
             "psoffset": 0,  # parameterize to skip to later in the list?
         }
@@ -827,17 +832,24 @@ class MediaWiki:
         Note:
             Title takes precedence over pageid if both are provided
         Note:
-            If the page doesn't match the provided title, try setting auto_suggest to `False`"""
+            With auto_suggest, the exact title is tried first; search suggestions are only used when no page \
+            with that title exists"""
         if (title is None or title.strip() == "") and pageid is None:
             raise ValueError("Either a title or a pageid must be specified")
         if title:
             if auto_suggest:
+                # Many wikis don't run CirrusSearch, so the top search hit is often not the exact title.
+                # Only fall back to a suggestion when the title as given doesn't exist.
+                try:
+                    return MediaWikiPage(self, title, redirect=redirect, preload=preload)
+                except PageError:
+                    pass
                 temp_title = self.suggest(title)
-                if temp_title is None:  # page doesn't exist
+                if temp_title is None or temp_title == title:  # page doesn't exist
                     raise PageError(title=title)
                 title = temp_title
             return MediaWikiPage(self, title, redirect=redirect, preload=preload)
-        return MediaWikiPage(self, pageid=pageid, preload=preload)
+        return MediaWikiPage(self, pageid=pageid, redirect=redirect, preload=preload)
 
     def wiki_request(self, params: Dict[str, Any]) -> Dict[Any, Any]:
         """ Make a request to the MediaWiki API using the given search
@@ -882,11 +894,11 @@ class MediaWiki:
 
         gen = query.get("general", None)
 
-        api_version = gen["generator"].split(" ")[1].split("-")[0]
-
-        major_minor = [int(i) for i in api_version.split(".")]
-
-        self._api_version = tuple(major_minor)
+        # generator looks like "MediaWiki 1.43.0", "MediaWiki 1.44.0-wmf.5" or "MediaWiki 1.39.4+dfsg"
+        match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", gen.get("generator", ""))
+        if match is None:
+            raise MediaWikiException(f"Unable to parse MediaWiki version from {gen.get('generator')!r}")
+        self._api_version = tuple(int(x) for x in match.groups() if x is not None)
         self._api_version_str = ".".join([str(x) for x in self._api_version])
 
         # parse the base url out
@@ -900,10 +912,18 @@ class MediaWiki:
         else:
             self._base_url = f"http:{tmp}"
 
-        self._extensions = [ext["name"] for ext in query["extensions"]]
-        self._extensions = sorted(list(set(self._extensions)))
+        self._extensions = sorted({ext["name"] for ext in query.get("extensions", []) if "name" in ext})
 
     # end _get_site_info
+
+    def _resolve_title(self, title: str) -> Optional[str]:
+        """Return the canonical title (following redirects) if it exists, otherwise the search suggestion"""
+        res = self.wiki_request({"titles": title, "redirects": ""})
+        pages = res.get("query", {}).get("pages", {})
+        for page in pages.values():
+            if "missing" not in page and "invalid" not in page:
+                return page["title"]
+        return self.suggest(title)
 
     @staticmethod
     def _check_error_response(response, query: str):
@@ -960,18 +980,17 @@ class MediaWiki:
                 if tries > 10:
                     raise MediaWikiCategoryTreeError(cat)
                 try:
-                    pag = self.page(f"{self.category_prefix}:{cat}")
+                    # category titles are exact; a search suggestion would point at the wrong page
+                    pag = self.page(f"{self.category_prefix}:{cat}", auto_suggest=False)
                     categories[cat] = pag
                     parent_cats = categories[cat].categories
                     links[cat] = self.categorymembers(cat, results=None, subcategories=True)
                     break
                 except PageError as exc:
                     raise PageError(f"{self.category_prefix}:{cat}") from exc
-                except KeyboardInterrupt as exc:
-                    raise exc
-                except Exception:
+                except (rex.RequestException, HTTPTimeoutError):
+                    # transient network / server trouble: back off and retry
                     tries = tries + 1
-                    # TODO: Should this really sleep?
                     time.sleep(1)
         else:
             parent_cats = categories[cat].categories
@@ -995,23 +1014,34 @@ class MediaWiki:
 
     def _get_response(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """wrap the call to the requests package"""
-        try:
-            r = self._session.get(self._config.api_url, params=params, timeout=self._config.timeout)
-            if r.status_code == 403:
-                raise MediaWikiForbidden(f"{self.api_url} return a 403 Forbidden; likely need to login!")
-            return r.json()
-        except JSONDecodeError:
-            return {}
+        r = self._session.get(self._config.api_url, params=params, timeout=self._config.timeout)
+        return self._parse_response(r)
 
     def _post_response(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """wrap a post call to the requests package"""
+        r = self._session.post(self._config.api_url, data=params, timeout=self._config.timeout)
+        return self._parse_response(r)
+
+    def _parse_response(self, r: requests.Response) -> Dict[str, Any]:
+        """Turn a requests response into the decoded JSON, raising a descriptive error otherwise"""
+        if r.headers.get("cf-mitigated") == "challenge":
+            raise MediaWikiForbidden(
+                f"{self.api_url} returned a bot-protection challenge (HTTP {r.status_code}); the site is blocking "
+                "automated requests. Set a descriptive user_agent and, if it persists, contact the site's "
+                "administrators about API access."
+            )
+        if r.status_code == 403:
+            raise MediaWikiForbidden(f"{self.api_url} returned a 403 Forbidden; you may need to login!")
+        if r.status_code == 429 or r.status_code >= 500:
+            raise HTTPTimeoutError(f"{self.api_url} (HTTP {r.status_code})")
         try:
-            r = self._session.post(self._config.api_url, data=params, timeout=self._config.timeout)
-            if r.status_code == 403:
-                raise MediaWikiForbidden(f"{self.api_url} return a 403 Forbidden; likely need to login!")
             return r.json()
-        except JSONDecodeError:
-            return {}
+        except (JSONDecodeError, ValueError) as exc:
+            ctype = r.headers.get("content-type", "unknown")
+            raise MediaWikiException(
+                f"{self.api_url} returned a non-JSON response (HTTP {r.status_code}, content-type {ctype}); "
+                "check that the URL points at the site's api.php"
+            ) from exc
 
 
 # end MediaWiki class

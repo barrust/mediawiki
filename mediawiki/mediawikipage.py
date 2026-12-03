@@ -15,12 +15,56 @@ from bs4 import BeautifulSoup, NavigableString, Tag
 from mediawiki.exceptions import (
     ODD_ERROR_MESSAGE,
     DisambiguationError,
-    MediaWikiBaseException,
     MediaWikiException,
     PageError,
     RedirectError,
 )
 from mediawiki.utilities import is_relative_url, str_or_unicode
+
+_HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
+_BLOCKS = ["p", "li", "dd", "dt", "pre", "blockquote", "br", "div"]
+# roughly what TextExtracts strips by default (plus `aside`, used for infoboxes on e.g. Fandom)
+_NON_TEXT = (
+    "table, figure, aside, script, style, input, sup.reference, ol.references, ul.gallery, .mw-editsection, "
+    ".mw-references-wrap, .reflist, .navbox, .hatnote, .thumb, .toc, #toc, .noprint, .noexcerpt, .error, "
+    ".sortkey, .mw-empty-elt"
+)
+
+
+def html_to_text(html: str) -> str:
+    """Convert parsed page HTML into plain text resembling TextExtracts output, including
+    `== Heading ==` section markers so that section parsing works the same way"""
+    soup = BeautifulSoup(html or "", "html.parser")
+    for elm in soup.select(_NON_TEXT):
+        if not getattr(elm, "decomposed", False):
+            elm.decompose()
+    # TextExtracts drops every <div> inside the parser output (sidebars, notices, galleries, ...). Do the same,
+    # but keep any <div> wrapping a heading: those are structure (section wrappers, the 1.43+ div.mw-heading)
+    root = soup.find("div", class_="mw-parser-output") or soup
+    for div in root.find_all("div"):
+        if getattr(div, "decomposed", False) or "mw-heading" in (div.get("class") or []):
+            continue
+        if div.find(_HEADINGS) is None:
+            div.decompose()
+    for heading in soup.find_all(_HEADINGS):
+        marks = "=" * int(heading.name[1])
+        title = " ".join(heading.get_text(" ", strip=True).split())
+        heading.replace_with(f"\n\n{marks} {title} {marks}\n")
+    for block in soup.find_all(_BLOCKS):
+        if "mw-heading" not in (block.get("class") or []):  # the heading text already ends with a newline
+            block.insert_after("\n")
+    text = "\n".join(line.strip() for line in soup.get_text().splitlines())
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _absolute_src(src: str, base_url: str) -> str:
+    """make an image src absolute"""
+    if src.startswith("//"):
+        return f"https:{src}"
+    if src.startswith("/"):
+        return f"{base_url}{src}"
+    return src
 
 
 class MediaWikiPage:
@@ -167,10 +211,25 @@ class MediaWikiPage:
             self._revision_id = page_info["revisions"][0]["revid"]
             self._parent_id = page_info["revisions"][0]["parentid"]
 
-            if self._content is None and "TextExtracts" not in self.mediawiki.extensions:
-                msg = "Unable to extract page content; the TextExtracts extension must be installed!"
-                raise MediaWikiBaseException(msg)
+            if self._content is None and not self._has_text_extracts:
+                # No TextExtracts (common outside of Wikimedia): build the plain text from the parsed HTML
+                self._content = html_to_text(self.html)
         return self._content, self._revision_id, self._parent_id
+
+    @property
+    def _has_text_extracts(self) -> bool:
+        """bool: whether the site provides the TextExtracts extension (prop=extracts)"""
+        return "TextExtracts" in self.mediawiki.extensions
+
+    def _fallback_summary(self, sentences: int = 0, chars: int = 0) -> str:
+        """Approximate the TextExtracts summary from the page content when the extension is missing"""
+        intro = self.content.split("\n==", 1)[0].strip()
+        if sentences:
+            parts = re.split(r"(?<=[.!?])\s+", intro)
+            return " ".join(parts[: min(sentences, 10)])
+        if chars:
+            return intro[: max(chars, 1)]
+        return intro
 
     @property
     def content(self) -> str:
@@ -285,8 +344,13 @@ class MediaWikiPage:
                 self._soup = BeautifulSoup(self.html, "html.parser")
             info = self._soup.find("table", {"class": "infobox"})
             if info is not None and isinstance(info, Tag):
-                children = info.find_all("a", class_="image")
-                self._logos.extend("https:" + child.img["src"] for child in children)
+                # "a.image" is the legacy parser markup; MediaWiki 1.40+ uses "a.mw-file-description"
+                children = info.select("a.image, a.mw-file-description")
+                self._logos.extend(
+                    _absolute_src(child.img["src"], self.mediawiki.base_url)
+                    for child in children
+                    if child.img is not None and child.img.get("src")
+                )
         return self._logos
 
     @property
@@ -406,7 +470,7 @@ class MediaWikiPage:
             languages according to: https://www.mediawiki.org/wiki/API:Langlinks"""
 
         if self._langlinks is None:
-            params = {"prop": "langlinks", "cllimit": "max"}
+            params = {"prop": "langlinks", "lllimit": "max"}
             query_result = self._continued_query(params)
 
             langlinks = {}
@@ -445,7 +509,7 @@ class MediaWikiPage:
         if self._summary is None:
             self.__pull_combined_properties()
             if self._summary is None:
-                self._summary = ""
+                self._summary = "" if self._has_text_extracts else self._fallback_summary()
         return self._summary
 
     def summarize(self, sentences: int = 0, chars: int = 0) -> str:
@@ -458,7 +522,11 @@ class MediaWikiPage:
         Returns:
             str: The summary of the MediaWiki page
         Note:
-            Precedence for parameters: sentences then chars; if both are 0 then the entire first section is returned"""
+            Precedence for parameters: sentences then chars; if both are 0 then the entire first section is returned
+        Note:
+            Without the TextExtracts extension the summary is approximated from the page HTML"""
+        if not self._has_text_extracts:
+            return self._fallback_summary(sentences, chars)
         query_params: Dict[str, Any] = {"prop": "extracts", "explaintext": "", "titles": self.title}
         if sentences:
             query_params["exsentences"] = min(sentences, 10)
@@ -577,17 +645,36 @@ class MediaWikiPage:
         if not section_title:
             return self._parse_section_links(None)
 
-        headlines = self._soup.find_all("span", class_="mw-headline")
         tmp_soup = BeautifulSoup(section_title, "html.parser")
-        tmp_sec_title = tmp_soup.get_text().lower()
+        tmp_sec_title = tmp_soup.get_text().strip().lower()
         id_tag = None
-        for headline in headlines:
-            tmp_id = headline.text
-            if tmp_id.lower() == tmp_sec_title:
+        for headline in self._headlines():
+            if headline.get_text().strip().lower() == tmp_sec_title:
                 id_tag = headline.get("id")
                 break
 
         return self._parse_section_links(id_tag) if id_tag is not None else None
+
+    def _headlines(self) -> List[Tag]:
+        """The elements carrying section titles and ids; supports both the legacy
+        `<h2><span class="mw-headline" id=..>` markup and the MediaWiki 1.43+
+        `<div class="mw-heading"><h2 id=..>` markup"""
+        assert self._soup is not None
+        heads = self._soup.find_all("span", class_="mw-headline")
+        for wrapper in self._soup.find_all("div", class_="mw-heading"):
+            heading = wrapper.find(_HEADINGS)
+            if heading is not None and heading.get("id"):
+                heads.append(heading)
+        return heads
+
+    @staticmethod
+    def _is_section_heading(node: Tag) -> bool:
+        """is this sibling node the start of the next section?"""
+        if node.name in _HEADINGS:
+            return True
+        if "mw-heading" in (node.get("class") or []):
+            return True
+        return node.find("span", {"class": "mw-headline"}) is not None
 
     # Protected Methods
     def __load(self, redirect: bool = True, preload: bool = False):
@@ -607,8 +694,8 @@ class MediaWikiPage:
         page = query["pages"][pageid]
 
         # determine result of the request
-        # missing is present if the page is missing
-        if "missing" in page:
+        # missing is present if the page is missing; invalid if the title can't exist (e.g. contains '[')
+        if "missing" in page or "invalid" in page:
             self._raise_page_error()
         # redirects is present in query if page is a redirect
         elif "redirects" in query:
@@ -732,10 +819,12 @@ class MediaWikiPage:
                 return all_links
             candidates = root.children
         else:
-            root = self._soup.find("span", {"id": id_tag})
-            if root is None:
+            root = self._soup.find(id=id_tag)
+            if root is None or not isinstance(root, Tag) or root.parent is None:
                 return all_links
-            candidates = self._soup.find(id=id_tag).parent.next_siblings  # type: ignore
+            # legacy: <h2><span id=..>; new: <div class="mw-heading"><h2 id=..>
+            anchor = root.parent if root.name == "span" or "mw-heading" in (root.parent.get("class") or []) else root
+            candidates = anchor.next_siblings
 
         for node in candidates:
             if not isinstance(node, Tag) or node.get("role", "") == "navigation":
@@ -753,9 +842,7 @@ class MediaWikiPage:
             if toc_classnames:
                 continue
 
-            # this is actually the child node's class...
-            is_headline = node.find("span", {"class": "mw-headline"})
-            if is_headline is not None:
+            if self._is_section_heading(node):
                 break
             if node.name == "a":
                 all_links.append(self.__parse_link_info(node))
@@ -790,7 +877,7 @@ class MediaWikiPage:
 
         self._sections = []
         section_regexp = r"\n==* .* ==*\n"  # '== {STUFF_NOT_\n} =='
-        found_obj = re.findall(section_regexp, self.content)
+        found_obj = re.findall(section_regexp, self.content or "")
 
         res = OrderedDict()
         path = []

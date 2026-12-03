@@ -68,9 +68,12 @@ def memoize(func: Callable) -> Callable:
 
 
 def str_or_unicode(text: str) -> str:
-    """handle python 3 unicode"""
-    encoding = sys.stdout.encoding
-    return text.encode(encoding).decode(encoding)
+    """Return text that is safe to print on the current stdout (unencodable characters are escaped)"""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    try:
+        return text.encode(encoding, errors="backslashreplace").decode(encoding)
+    except LookupError:  # unknown codec name
+        return text
 
 
 def is_relative_url(url: str) -> Optional[bool]:

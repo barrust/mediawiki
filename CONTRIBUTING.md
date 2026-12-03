@@ -111,12 +111,25 @@ related to the pull request
 #### Testing
 
 Each pull request should add or modify the appropriate tests. pymediawiki uses
-the unittest module to support tests and most are currently found in the
-`./tests/mediawiki_test.py` file.
+the unittest module (run with `pytest`) and the tests are in `./tests/`, grouped
+by feature (`test_mediawiki.py`, `test_search.py`, `test_page.py`,
+`test_categorytree.py`, `test_sites.py` for non-Wikimedia wikis, and
+`test_unit.py` for offline unit tests).
 
-The `./scripts/generate_test_data.py` file is used to help capture request and
-response data in different json files for running tests without internet
-access.
+Tests talk to real MediaWiki sites through [vcrpy](https://vcrpy.readthedocs.io):
+the HTTP traffic of each test class is recorded once into
+`./tests/cassettes/<module>/<TestClass>.yaml` and replayed on later runs, so the
+tests are fast, deterministic and need no internet access.
+
+* Test classes that hit the network subclass `tests.utilities.VCRTestCase`
+* After adding or changing a test in a class, delete that class's cassette and
+  run the tests to re-record it (this needs internet access); commit the new
+  cassette with the test
+* Prefer assertions on specific, stable facts (a title, a URL, that a list is
+  non-empty or sorted) over comparing large blobs of recorded data, so that a
+  re-recorded cassette doesn't require rewriting the expected values
+* `VCR_RECORD_MODE=none pytest` replays only, exactly as CI does; a request that
+  isn't in a cassette fails
 
 * ###### New Feature:
     * Add tests for each variation of the new feature

@@ -9,6 +9,9 @@ VERSION: str = "0.7.5"
 
 HTTPAuthenticator = Union[Tuple[str, str], Callable[[Any], Any]]
 
+# Sentinel so that an explicit `timeout=None` (no timeout) can be told apart from "not provided"
+_UNSET: Any = object()
+
 
 @dataclass
 class Configuration:
@@ -39,7 +42,7 @@ class Configuration:
         lang: Optional[str] = None,
         api_url: Optional[str] = None,
         category_prefix: Optional[str] = None,
-        timeout: Optional[float] = None,
+        timeout: Optional[float] = _UNSET,
         user_agent: Optional[str] = None,
         proxies: Optional[Dict] = None,
         verify_ssl: Union[bool, str, None] = None,
@@ -66,7 +69,7 @@ class Configuration:
         if proxies:
             self.proxies = proxies
 
-        if verify_ssl:
+        if verify_ssl is not None:
             self.verify_ssl = verify_ssl
 
         if rate_limit:
@@ -87,7 +90,7 @@ class Configuration:
         if use_cache:
             self.use_cache = use_cache
 
-        if timeout:
+        if timeout is not _UNSET:
             self.timeout = timeout
 
         if http_auth:
@@ -169,6 +172,9 @@ class Configuration:
         Note:
             Will need to re-log into the MediaWiki if user agent string is changed"""
         self._user_agent = user_agent
+
+        # reset session
+        self._reset_session = True
 
     @property
     def proxies(self) -> Optional[Dict]:

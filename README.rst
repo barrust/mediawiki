@@ -86,12 +86,14 @@ To build the documentation yourself run:
 Automated Tests
 ------------------
 
-To run automated tests, one must simply run the following command from the
-downloaded folder:
+To run the automated tests, install the test dependencies and run ``pytest``
+from the downloaded folder. The tests replay recorded HTTP traffic (see
+``CONTRIBUTING.md``), so no internet access is needed:
 
 ::
 
-  $ python setup.py test
+  $ pip install pytest vcrpy
+  $ pytest
 
 
 Quickstart

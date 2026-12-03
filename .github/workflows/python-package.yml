@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ['3.8', '3.9', '3.10', '3.11', '3.12', '3.13']
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
 
     steps:
     - uses: actions/checkout@v7
@@ -22,7 +22,7 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        python -m pip install flake8 pytest pytest-cov
+        python -m pip install flake8 pytest pytest-cov vcrpy
         if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
         python -m pip install -e .
     - name: Lint with flake8
@@ -32,6 +32,9 @@ jobs:
         # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
         flake8 mediawiki/ --count --exit-zero --max-complexity=11 --max-line-length=127 --statistics
     - name: Test with pytest
+      env:
+        # replay the recorded cassettes only; a request that isn't recorded fails instead of hitting the network
+        VCR_RECORD_MODE: none
       run: |
         # Run tests while also generating coverage statistics
         pytest --cov . --cov-report xml:/home/runner/coverage.xml

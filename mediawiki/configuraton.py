@@ -1,13 +1,14 @@
 """Configuration module"""
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, Optional, Tuple, Union
+from typing import Any
 
 URL: str = "https://github.com/barrust/mediawiki"
 VERSION: str = "0.7.5"
 
-HTTPAuthenticator = Union[Tuple[str, str], Callable[[Any], Any]]
+HTTPAuthenticator = tuple[str, str] | Callable[[Any], Any]
 
 # Sentinel so that an explicit `timeout=None` (no timeout) can be told apart from "not provided"
 _UNSET: Any = object()
@@ -20,39 +21,39 @@ class Configuration:
     _lang: str = field(default="en", init=False, repr=False)
     _api_url: str = field(default="https://en.wikipedia.org/w/api.php", init=False, repr=False)
     _category_prefix: str = field(default="Category", init=False, repr=False)
-    _timeout: Optional[float] = field(default=15.0, init=False, repr=False)
+    _timeout: float | None = field(default=15.0, init=False, repr=False)
     _user_agent: str = field(default=f"python-mediawiki/VERSION-{VERSION}/({URL})/BOT", init=False, repr=False)
-    _proxies: Optional[Dict] = field(default=None, init=False, repr=False)
-    _verify_ssl: Union[bool, str] = field(default=True, init=False, repr=False)
+    _proxies: dict | None = field(default=None, init=False, repr=False)
+    _verify_ssl: bool | str = field(default=True, init=False, repr=False)
     _rate_limit: bool = field(default=False, init=False, repr=False)
     _rate_limit_min_wait: timedelta = field(default=timedelta(milliseconds=50), init=False, repr=False)
-    _username: Optional[str] = field(default=None, init=False, repr=False)
-    _password: Optional[str] = field(default=None, init=False, repr=False)
-    _refresh_interval: Optional[int] = field(default=None, init=False, repr=False)
+    _username: str | None = field(default=None, init=False, repr=False)
+    _password: str | None = field(default=None, init=False, repr=False)
+    _refresh_interval: int | None = field(default=None, init=False, repr=False)
     _use_cache: bool = field(default=True, init=False, repr=False)
-    _http_auth: Optional[HTTPAuthenticator] = field(default=None, init=False, repr=False)
+    _http_auth: HTTPAuthenticator | None = field(default=None, init=False, repr=False)
 
     #  not in repr
     _reset_session: bool = field(default=True, init=False, repr=False)
     _clear_memoized: bool = field(default=False, init=False, repr=False)
-    _rate_limit_last_call: Optional[datetime] = field(default=None, init=False, repr=False)
+    _rate_limit_last_call: datetime | None = field(default=None, init=False, repr=False)
 
     def __init__(
         self,
-        lang: Optional[str] = None,
-        api_url: Optional[str] = None,
-        category_prefix: Optional[str] = None,
-        timeout: Optional[float] = _UNSET,
-        user_agent: Optional[str] = None,
-        proxies: Optional[Dict] = None,
-        verify_ssl: Union[bool, str, None] = None,
+        lang: str | None = None,
+        api_url: str | None = None,
+        category_prefix: str | None = None,
+        timeout: float | None = _UNSET,
+        user_agent: str | None = None,
+        proxies: dict | None = None,
+        verify_ssl: bool | str | None = None,
         rate_limit: bool = False,
-        rate_limit_wait: Optional[timedelta] = None,
-        username: Optional[str] = None,
-        password: Optional[str] = None,
-        refresh_interval: Optional[int] = None,
+        rate_limit_wait: timedelta | None = None,
+        username: str | None = None,
+        password: str | None = None,
+        refresh_interval: int | None = None,
         use_cache: bool = True,
-        http_auth: Optional[HTTPAuthenticator] = None,
+        http_auth: HTTPAuthenticator | None = None,
     ):
         if api_url:
             self._api_url = api_url
@@ -177,12 +178,12 @@ class Configuration:
         self._reset_session = True
 
     @property
-    def proxies(self) -> Optional[Dict]:
+    def proxies(self) -> dict | None:
         """dict: Turn on, off, or set proxy use with the Requests library"""
         return self._proxies
 
     @proxies.setter
-    def proxies(self, proxies: Optional[Dict]):
+    def proxies(self, proxies: dict | None):
         """Turn on, off, or set proxy use through the Requests library"""
         self._proxies = proxies if isinstance(proxies, dict) else None
 
@@ -190,12 +191,12 @@ class Configuration:
         self._reset_session = True
 
     @property
-    def verify_ssl(self) -> Union[bool, str]:
+    def verify_ssl(self) -> bool | str:
         """bool | str: Verify SSL when using requests or path to cert file"""
         return self._verify_ssl
 
     @verify_ssl.setter
-    def verify_ssl(self, verify_ssl: Union[bool, str, None]):
+    def verify_ssl(self, verify_ssl: bool | str | None):
         """Set request verify SSL parameter; defaults to True if issue"""
         self._verify_ssl = verify_ssl if isinstance(verify_ssl, (bool, str)) else True
 
@@ -229,33 +230,33 @@ class Configuration:
         self._rate_limit_last_call = None
 
     @property
-    def username(self) -> Optional[str]:
+    def username(self) -> str | None:
         """str | None: Username to use to log into the mediawiki site"""
         return self._username
 
     @username.setter
-    def username(self, username: Optional[str]):
+    def username(self, username: str | None):
         """set the username, if needed, to log into the mediawiki site"""
         self._username = username
 
     @property
-    def password(self) -> Optional[str]:
+    def password(self) -> str | None:
         """str | None: Password to use to log into the mediawiki site"""
         return self._password
 
     @password.setter
-    def password(self, password: Optional[str]):
+    def password(self, password: str | None):
         """set the password, if needed, to log into the mediawiki site"""
         self._password = password
 
     @property
-    def refresh_interval(self) -> Optional[int]:
+    def refresh_interval(self) -> int | None:
         """int | None: The interval at which the memoize cache is to be refresh"""
         return self._refresh_interval
 
     @refresh_interval.setter
-    def refresh_interval(self, refresh_interval: Optional[int]):
-        "Set the new cache refresh interval" ""
+    def refresh_interval(self, refresh_interval: int | None):
+        "Set the new cache refresh interval"
         self._refresh_interval = (
             refresh_interval if isinstance(refresh_interval, int) and refresh_interval > 0 else None
         )
@@ -271,7 +272,7 @@ class Configuration:
         self._use_cache = bool(use_cache)
 
     @property
-    def timeout(self) -> Optional[float]:
+    def timeout(self) -> float | None:
         """float: Response timeout for API requests
 
         Note:
@@ -279,16 +280,16 @@ class Configuration:
         return self._timeout
 
     @timeout.setter
-    def timeout(self, timeout: Optional[float]):
+    def timeout(self, timeout: float | None):
         """Set request timeout in seconds (or fractions of a second)"""
         self._timeout = None if timeout is None else float(timeout)
 
     @property
-    def http_auth(self) -> Optional[HTTPAuthenticator]:
+    def http_auth(self) -> HTTPAuthenticator | None:
         """tuple|callable: HTTP authenticator to use to access the mediawiki site"""
         return self._http_auth
 
     @http_auth.setter
-    def http_auth(self, http_auth: Optional[HTTPAuthenticator]):
+    def http_auth(self, http_auth: HTTPAuthenticator | None):
         """Set the HTTP authenticator, if needed, to use to access the mediawiki site"""
         self._http_auth = http_auth

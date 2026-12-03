@@ -1,14 +1,16 @@
 """
 Utility functions
 """
+
 import functools
 import inspect
 import sys
 import time
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
 
-def parse_all_arguments(func: Callable) -> Dict[str, Any]:
+def parse_all_arguments(func: Callable) -> dict[str, Any]:
     """determine all positional and named arguments as a dict"""
     args = {}
 
@@ -76,6 +78,6 @@ def str_or_unicode(text: str) -> str:
         return text
 
 
-def is_relative_url(url: str) -> Optional[bool]:
+def is_relative_url(url: str) -> bool | None:
     """simple method to determine if a url is relative or absolute"""
     return url.find("://") <= 0 and not url.startswith("//") if not url.startswith("#") else None

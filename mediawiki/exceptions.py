@@ -2,8 +2,6 @@
 MediaWiki Exceptions
 """
 
-from typing import Dict, List, Optional
-
 from mediawiki.utilities import str_or_unicode
 
 ODD_ERROR_MESSAGE = (
@@ -59,7 +57,7 @@ class PageError(MediaWikiBaseException):
         title (str): Title of the page
         pageid (int): MediaWiki page id of the page"""
 
-    def __init__(self, title: Optional[str] = None, pageid: Optional[int] = None):
+    def __init__(self, title: str | None = None, pageid: int | None = None):
         if title:
             self._title = title
             msg = f'"{self.title}" does not match any pages. Try another query!'
@@ -94,9 +92,7 @@ class RedirectError(MediaWikiBaseException):
 
     def __init__(self, title: str):
         self._title = title
-        msg = (
-            f'"{self.title}" resulted in a redirect. Set the redirect property to True ' "to allow automatic redirects."
-        )
+        msg = f'"{self.title}" resulted in a redirect. Set the redirect property to True to allow automatic redirects.'
 
         super().__init__(msg)
 
@@ -119,7 +115,7 @@ class DisambiguationError(MediaWikiBaseException):
             `options` only includes titles that link to valid \
             MediaWiki pages """
 
-    def __init__(self, title: str, may_refer_to: List[str], url: str, details: Optional[List[Dict]] = None):
+    def __init__(self, title: str, may_refer_to: list[str], url: str, details: list[dict] | None = None):
         self._title = title
         self._unordered_options = may_refer_to
         self._options = sorted(may_refer_to)
@@ -140,17 +136,17 @@ class DisambiguationError(MediaWikiBaseException):
         return self._title
 
     @property
-    def options(self) -> List[str]:
+    def options(self) -> list[str]:
         """list: The list of possible page titles"""
         return self._options
 
     @property
-    def unordered_options(self) -> List[str]:
+    def unordered_options(self) -> list[str]:
         """list: The list of possible page titles, un-sorted in an attempt to get them as they showup on the page"""
         return self._unordered_options
 
     @property
-    def details(self) -> Optional[List[Dict]]:
+    def details(self) -> list[dict] | None:
         """list: The details of the proposed non-disambigous pages"""
         return self._details
 

@@ -143,28 +143,18 @@ tests are fast, deterministic and need no internet access.
 
 #### Coding Style
 
-The MediaWiki API wrapper project follows the
-[PEP8](https://www.python.org/dev/peps/pep-0008/) coding style for consistency
-and readability. Code that does not comply with PEP8 will not be accepted into
-the project as-is. All code should adhere to the PEP8 coding style standard
-where possible.
-
-The MediaWiki API wrapper project also uses [pylint](https://www.pylint.org/)
-to help identify potential errors, code duplication, and non-pythonic syntax.
-Adhering to pylint's results is not strictly required.
-
-To install the [PEP8 compliance checker](https://pypi.org/project/pycodestyle/),
-you can simply run the following:
+The MediaWiki API wrapper project uses [ruff](https://docs.astral.sh/ruff/) for
+both linting and formatting; the configuration is in `pyproject.toml` (120
+character lines, Python 3.10+). CI fails if either check fails. Before opening a
+pull request, run the following from the root directory:
 
 ```
-pip install pycodestyle
+pip install ruff
+ruff check .
+ruff format .
 ```
 
-To test for PEP8 compliance, run the following from the root directory:
-
-```
-pep8 mediawiki
-```
+`ruff check --fix .` fixes most lint findings automatically.
 
 ### Code Contributors:
 

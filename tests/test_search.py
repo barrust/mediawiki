@@ -80,9 +80,11 @@ class TestSearch(VCRTestCase):
     def test_api_error(self):
         wiki = site()
         response = {"error": {"code": "internal_api_error", "info": "Pool queue is full"}}
-        with mock.patch.object(MediaWiki, "wiki_request", return_value=response):
-            with self.assertRaises(HTTPTimeoutError) as ctx:
-                wiki.search("anything")
+        with (
+            mock.patch.object(MediaWiki, "wiki_request", return_value=response),
+            self.assertRaises(HTTPTimeoutError) as ctx,
+        ):
+            wiki.search("anything")
         self.assertEqual(ctx.exception.query, "anything")
 
 

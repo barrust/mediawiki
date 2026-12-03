@@ -79,11 +79,12 @@ class TestCategoryTree(VCRTestCase):
         """transient errors are retried, then reported"""
         wiki = site()
         error = requests.exceptions.ConnectionError("boom")
-        with mock.patch.object(MediaWiki, "categorymembers", side_effect=error) as members, mock.patch(
-            "mediawiki.mediawiki.time.sleep"
-        ) as sleep:
-            with self.assertRaises(MediaWikiCategoryTreeError) as ctx:
-                wiki.categorytree(BLED)
+        with (
+            mock.patch.object(MediaWiki, "categorymembers", side_effect=error) as members,
+            mock.patch("mediawiki.mediawiki.time.sleep") as sleep,
+            self.assertRaises(MediaWikiCategoryTreeError) as ctx,
+        ):
+            wiki.categorytree(BLED)
         self.assertEqual(members.call_count, 11)
         self.assertEqual(sleep.call_count, 11)
         self.assertEqual(ctx.exception.category, BLED)
@@ -104,17 +105,20 @@ class TestCategoryTree(VCRTestCase):
                 raise requests.exceptions.Timeout("slow")
             return real(self, *args, **kwargs)
 
-        with mock.patch.object(MediaWiki, "categorymembers", autospec=True, side_effect=flaky), mock.patch(
-            "mediawiki.mediawiki.time.sleep"
+        with (
+            mock.patch.object(MediaWiki, "categorymembers", autospec=True, side_effect=flaky),
+            mock.patch("mediawiki.mediawiki.time.sleep"),
         ):
             tree = wiki.categorytree(BLED, depth=1)
         self.assertIn(BLED, tree)
 
     def test_other_errors_not_retried(self):
         wiki = site()
-        with mock.patch.object(MediaWiki, "categorymembers", side_effect=KeyError("bug")) as members:
-            with self.assertRaises(KeyError):
-                wiki.categorytree(BLED)
+        with (
+            mock.patch.object(MediaWiki, "categorymembers", side_effect=KeyError("bug")) as members,
+            self.assertRaises(KeyError),
+        ):
+            wiki.categorytree(BLED)
         self.assertEqual(members.call_count, 1)
 
 

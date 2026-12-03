@@ -13,7 +13,7 @@ traffic; later runs replay it, so the suite is deterministic and needs no networ
 import os
 import unittest
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 import vcr
 
@@ -103,9 +103,9 @@ def find_depth(node) -> int:
     return walk(node, 0)
 
 
-def flatten_toc(toc: Dict[str, Any]) -> List[str]:
+def flatten_toc(toc: dict[str, Any]) -> list[str]:
     """flatten a table of contents into the list of section titles, in order"""
-    res: List[str] = []
+    res: list[str] = []
     for key, val in toc.items():
         res.append(key)
         res.extend(flatten_toc(val))

@@ -268,9 +268,11 @@ class TestSiteInfoParsing(unittest.TestCase):
     def test_missing_query(self):
         wiki = MediaWiki.__new__(MediaWiki)
         wiki._config = Configuration()
-        with mock.patch.object(MediaWiki, "wiki_request", return_value={}):
-            with self.assertRaises(MediaWikiException):
-                wiki._get_site_info()
+        with (
+            mock.patch.object(MediaWiki, "wiki_request", return_value={}),
+            self.assertRaises(MediaWikiException),
+        ):
+            wiki._get_site_info()
 
     def test_empty_defaults(self):
         wiki = MediaWiki.__new__(MediaWiki)

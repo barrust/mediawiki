@@ -50,8 +50,7 @@ class TestPageLoading(VCRTestCase):
         self.assertEqual(ctx.exception.title, "P = BPP problem")
         self.assertEqual(
             ctx.exception.message,
-            '"P = BPP problem" resulted in a redirect. Set the redirect property to True to allow automatic '
-            "redirects.",
+            '"P = BPP problem" resulted in a redirect. Set the redirect property to True to allow automatic redirects.',
         )
 
     def test_redirect_error_pageid(self):

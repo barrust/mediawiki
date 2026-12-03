@@ -7,8 +7,9 @@ MediaWikiPage class module
 
 import re
 from collections import OrderedDict
+from collections.abc import Iterator
 from decimal import Decimal
-from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
+from typing import Any
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
@@ -118,14 +119,14 @@ class MediaWikiPage:
     def __init__(
         self,
         mediawiki,
-        title: Optional[str] = None,
-        pageid: Optional[int] = None,
+        title: str | None = None,
+        pageid: int | None = None,
         redirect: bool = True,
         preload: bool = False,
         original_title: str = "",
     ):
         self.mediawiki = mediawiki
-        self.url: Optional[str] = None
+        self.url: str | None = None
         if title is not None:
             self.title = title
             self.original_title = original_title or title
@@ -134,26 +135,26 @@ class MediaWikiPage:
         else:
             raise ValueError("Either a title or a pageid must be specified")
 
-        self._content: Optional[str] = None
-        self._revision_id: Optional[int] = None
-        self._parent_id: Optional[int] = None
-        self._html: Union[bool, str] = False  # None signifies nothing returned...
-        self._images: Optional[List[str]] = None
-        self._references: Optional[List[str]] = None
-        self._categories: Optional[List[str]] = None
-        self._coordinates: Union[bool, None, Tuple[Decimal, Decimal]] = False  # None signifies nothing returned...
-        self._links: Optional[List[str]] = None
-        self._redirects: Optional[List[str]] = None
-        self._backlinks: Optional[List[str]] = None
-        self._langlinks: Optional[Dict[str, str]] = None
-        self._summary: Optional[str] = None
-        self._sections: Optional[List[str]] = None
-        self._table_of_contents: Optional[Dict[str, Any]] = None
-        self._logos: Optional[List[str]] = None
-        self._hatnotes: Optional[List[str]] = None
-        self._soup: Optional[BeautifulSoup] = None
-        self._wikitext: Optional[str] = None
-        self._preview: Optional[Dict[str, str]] = None
+        self._content: str | None = None
+        self._revision_id: int | None = None
+        self._parent_id: int | None = None
+        self._html: bool | str = False  # None signifies nothing returned...
+        self._images: list[str] | None = None
+        self._references: list[str] | None = None
+        self._categories: list[str] | None = None
+        self._coordinates: bool | None | tuple[Decimal, Decimal] = False  # None signifies nothing returned...
+        self._links: list[str] | None = None
+        self._redirects: list[str] | None = None
+        self._backlinks: list[str] | None = None
+        self._langlinks: dict[str, str] | None = None
+        self._summary: str | None = None
+        self._sections: list[str] | None = None
+        self._table_of_contents: dict[str, Any] | None = None
+        self._logos: list[str] | None = None
+        self._hatnotes: list[str] | None = None
+        self._soup: BeautifulSoup | None = None
+        self._wikitext: str | None = None
+        self._preview: dict[str, str] | None = None
 
         self.__load(redirect=redirect, preload=preload)
 
@@ -195,7 +196,7 @@ class MediaWikiPage:
             return False
 
     # Properties
-    def _pull_content_revision_parent(self) -> Tuple[Optional[str], Optional[int], Optional[int]]:
+    def _pull_content_revision_parent(self) -> tuple[str | None, int | None, int | None]:
         """combine the pulling of these three properties"""
 
         if self._revision_id is None:
@@ -307,7 +308,7 @@ class MediaWikiPage:
         return self._wikitext
 
     @property
-    def images(self) -> List[str]:
+    def images(self) -> list[str]:
         """list: Images on the page
 
         Note:
@@ -328,7 +329,7 @@ class MediaWikiPage:
         return self._images
 
     @property
-    def logos(self) -> List[str]:
+    def logos(self) -> list[str]:
         """list: Parse images within the infobox signifying either the main image or logo
 
         Note:
@@ -354,7 +355,7 @@ class MediaWikiPage:
         return self._logos
 
     @property
-    def hatnotes(self) -> List[str]:
+    def hatnotes(self) -> list[str]:
         """list: Parse hatnotes from the HTML
 
         Note:
@@ -381,7 +382,7 @@ class MediaWikiPage:
         return self._hatnotes
 
     @property
-    def references(self) -> List[str]:
+    def references(self) -> list[str]:
         """list: External links, or references, listed anywhere on the MediaWiki page
         Note:
             Not settable
@@ -393,7 +394,7 @@ class MediaWikiPage:
         return self._references
 
     @property
-    def categories(self) -> List[str]:
+    def categories(self) -> list[str]:
         """list: Non-hidden categories on the page
 
         Note:
@@ -404,7 +405,7 @@ class MediaWikiPage:
         return self._categories
 
     @property
-    def coordinates(self) -> Optional[Tuple[Decimal, Decimal]]:
+    def coordinates(self) -> tuple[Decimal, Decimal] | None:
         """Tuple: GeoCoordinates of the place referenced; results in lat/long tuple or None if no geocoordinates present
 
         Note:
@@ -417,7 +418,7 @@ class MediaWikiPage:
         return self._coordinates  # type: ignore
 
     @property
-    def links(self) -> List[str]:
+    def links(self) -> list[str]:
         """list: List of all MediaWiki page links on the page
 
         Note:
@@ -428,7 +429,7 @@ class MediaWikiPage:
         return self._links
 
     @property
-    def redirects(self) -> List[str]:
+    def redirects(self) -> list[str]:
         """list: List of all redirects to this page; **i.e.,** the titles listed here will redirect to this page title
 
         Note:
@@ -439,7 +440,7 @@ class MediaWikiPage:
         return self._redirects
 
     @property
-    def backlinks(self) -> List[str]:
+    def backlinks(self) -> list[str]:
         """list: Pages that link to this page
 
         Note:
@@ -459,7 +460,7 @@ class MediaWikiPage:
         return self._backlinks
 
     @property
-    def langlinks(self) -> Dict[str, str]:
+    def langlinks(self) -> dict[str, str]:
         """dict: Names of the page in other languages for which page is where the key is the language code
         and the page name is the name of the page in that language.
 
@@ -480,7 +481,7 @@ class MediaWikiPage:
         return self._langlinks
 
     @property
-    def preview(self) -> Dict[str, str]:
+    def preview(self) -> dict[str, str]:
         """dict: Page preview information that builds the preview hover"""
         if self._preview is None:
             params = {
@@ -501,7 +502,7 @@ class MediaWikiPage:
         return self._preview
 
     @property
-    def summary(self) -> Optional[str]:
+    def summary(self) -> str | None:
         """str: Default page summary
 
         Note:
@@ -527,7 +528,7 @@ class MediaWikiPage:
             Without the TextExtracts extension the summary is approximated from the page HTML"""
         if not self._has_text_extracts:
             return self._fallback_summary(sentences, chars)
-        query_params: Dict[str, Any] = {"prop": "extracts", "explaintext": "", "titles": self.title}
+        query_params: dict[str, Any] = {"prop": "extracts", "explaintext": "", "titles": self.title}
         if sentences:
             query_params["exsentences"] = min(sentences, 10)
         elif chars:
@@ -539,7 +540,7 @@ class MediaWikiPage:
         return request["query"]["pages"][self.pageid].get("extract")
 
     @property
-    def sections(self) -> List[str]:
+    def sections(self) -> list[str]:
         """list: Table of contents sections
 
         Note:
@@ -554,7 +555,7 @@ class MediaWikiPage:
         return self._sections
 
     @property
-    def table_of_contents(self) -> Dict[str, Any]:
+    def table_of_contents(self) -> dict[str, Any]:
         """OrderedDict: Dictionary of sections and sub-sections
 
         Note:
@@ -568,7 +569,7 @@ class MediaWikiPage:
                 self._table_of_contents = {}
         return self._table_of_contents
 
-    def section(self, section_title: Optional[str]) -> Optional[str]:
+    def section(self, section_title: str | None) -> str | None:
         """Plain text section content
 
         Args:
@@ -620,7 +621,7 @@ class MediaWikiPage:
             return None
         return val
 
-    def parse_section_links(self, section_title: str) -> Optional[List[Tuple[str, str]]]:
+    def parse_section_links(self, section_title: str) -> list[tuple[str, str]] | None:
         """Parse all links within a section
 
         Args:
@@ -655,7 +656,7 @@ class MediaWikiPage:
 
         return self._parse_section_links(id_tag) if id_tag is not None else None
 
-    def _headlines(self) -> List[Tag]:
+    def _headlines(self) -> list[Tag]:
         """The elements carrying section titles and ids; supports both the legacy
         `<h2><span class="mw-headline" id=..>` markup and the MediaWiki 1.43+
         `<div class="mw-heading"><h2 id=..>` markup"""
@@ -714,7 +715,7 @@ class MediaWikiPage:
             raise PageError(title=self.title)
         raise PageError(pageid=self.pageid)
 
-    def _raise_disambiguation_error(self, page: Dict, pageid: int):
+    def _raise_disambiguation_error(self, page: dict, pageid: int):
         """parse and throw a disambiguation error"""
         query_params = {
             "prop": "revisions",
@@ -748,7 +749,7 @@ class MediaWikiPage:
             disambiguation,
         )
 
-    def _handle_redirect(self, redirect: bool, preload: bool, query: Dict, page: Dict[str, Any]):
+    def _handle_redirect(self, redirect: bool, preload: bool, query: dict, page: dict[str, Any]):
         """handle redirect"""
         if not redirect:
             raise RedirectError(getattr(self, "title", page["title"]))
@@ -776,12 +777,12 @@ class MediaWikiPage:
             preload=preload,
         )
 
-    def _continued_query(self, query_params: Dict[str, Any], key: str = "pages") -> Iterator[Dict[Any, Any]]:
+    def _continued_query(self, query_params: dict[str, Any], key: str = "pages") -> Iterator[dict[Any, Any]]:
         """Based on
         https://www.mediawiki.org/wiki/API:Query#Continuing_queries"""
         query_params.update(self.__title_query_param())
 
-        last_cont: Dict = {}
+        last_cont: dict = {}
         prop = query_params.get("prop")
 
         while True:
@@ -806,9 +807,9 @@ class MediaWikiPage:
 
             last_cont = request["continue"]
 
-    def _parse_section_links(self, id_tag: Optional[str]) -> List[Tuple[str, str]]:
+    def _parse_section_links(self, id_tag: str | None) -> list[tuple[str, str]]:
         """given a section id, parse the links in the unordered list"""
-        all_links: List[Tuple[str, str]] = []
+        all_links: list[tuple[str, str]] = []
 
         if not self._soup:
             self._soup = BeautifulSoup(self.html, "html.parser")
@@ -850,7 +851,7 @@ class MediaWikiPage:
                 all_links.extend(self.__parse_link_info(link) for link in node.find_all("a"))
         return all_links
 
-    def __parse_link_info(self, link: Tag) -> Tuple[str, str]:
+    def __parse_link_info(self, link: Tag) -> tuple[str, str]:
         """parse the <a> tag for the link"""
         href = link.get("href", "")
         if isinstance(href, list):
@@ -914,7 +915,7 @@ class MediaWikiPage:
 
         self._table_of_contents = res
 
-    def __title_query_param(self) -> Dict[str, Any]:
+    def __title_query_param(self) -> dict[str, Any]:
         """util function to determine which parameter method to use"""
         if getattr(self, "title", None) is not None:
             return {"titles": self.title}

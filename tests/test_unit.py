@@ -4,6 +4,7 @@ Offline unit tests: exceptions, utilities, HTML-to-text conversion, response han
 
 import io
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -178,6 +179,20 @@ class TestSectionText(unittest.TestCase):
         self.page._content = "Just one paragraph with a == b."
         self.assertEqual(self.page.section(None), "Just one paragraph with a == b.")
         self.assertIsNone(self.page.section("Anything"))
+
+    def test_not_headings(self):
+        """lines of only "=", or with unbalanced "=", are text"""
+        self.page._content = "Intro.\n====\n= a ==\n== Real ==\nText.\n"
+        self.assertEqual(self.page.section(None), "Intro.\n====\n= a ==")
+        self.assertEqual(self.page.section("Real"), "Text.")
+
+    def test_long_lines_stay_fast(self):
+        """heading detection is linear; a backtracking regex took tens of seconds on lines like these"""
+        for line in ("=" * 100_000, "== " + " " * 100_000 + "x", "=" * 100_000 + " x"):
+            self.page._content = f"Intro.\n{line}\n== Real ==\nText.\n"
+            start = time.perf_counter()
+            self.assertEqual(self.page.section("Real"), "Text.")
+            self.assertLess(time.perf_counter() - start, 1.0)
 
 
 class TestAbsoluteSrc(unittest.TestCase):

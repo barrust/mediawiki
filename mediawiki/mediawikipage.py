@@ -21,8 +21,6 @@ from mediawiki.exceptions import (
 from mediawiki.utilities import is_relative_url, str_or_unicode
 
 _HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
-# a section heading in the plain text content: a whole line such as "== Title ==" or "=== Sub-section ==="
-_SECTION_HEADING = re.compile(r"^(=+) *(.+?) *\1 *$", re.MULTILINE)
 _BLOCKS = ["p", "li", "dd", "dt", "pre", "blockquote", "br", "div"]
 # roughly what TextExtracts strips by default (plus `aside`, used for infoboxes on e.g. Fandom)
 _NON_TEXT = (
@@ -30,6 +28,30 @@ _NON_TEXT = (
     ".mw-references-wrap, .reflist, .navbox, .hatnote, .thumb, .toc, #toc, .noprint, .noexcerpt, .error, "
     ".sortkey, .mw-empty-elt"
 )
+
+
+def _section_headings(content: str) -> list[tuple[int, int, str]]:
+    """Find the section headings in plain text page content.
+
+    A heading is a whole line such as "== Title ==" or "=== Sub-section ===", with the same number of "=" on both
+    sides. This checks each line directly rather than with a regex, so its cost stays linear in the size of the
+    content whatever the page contains.
+
+    Returns:
+        list: (start, end, title) for each heading line, in order
+    """
+    headings = []
+    position = 0
+    for line in content.splitlines(keepends=True):
+        stripped = line.strip()
+        if stripped.startswith("=") and stripped.endswith("="):
+            leading = len(stripped) - len(stripped.lstrip("="))
+            trailing = len(stripped) - len(stripped.rstrip("="))
+            title = stripped[leading : len(stripped) - trailing].strip()
+            if leading == trailing and title:
+                headings.append((position, position + len(line), title))
+        position += len(line)
+    return headings
 
 
 def html_to_text(html: str) -> str:
@@ -609,15 +631,15 @@ class MediaWikiPage:
         """
         content = self.content or ""
         # only whole lines such as "== Title ==" are headings; "a == b" inside the text is not
-        headings = list(_SECTION_HEADING.finditer(content))
+        headings = _section_headings(content)
         if not section_title:
-            start, end = 0, headings[0].start() if headings else len(content)
+            start, end = 0, headings[0][0] if headings else len(content)
         else:
-            position = next((i for i, m in enumerate(headings) if m.group(2) == section_title), None)
+            position = next((i for i, heading in enumerate(headings) if heading[2] == section_title), None)
             if position is None:
                 return None
-            start = headings[position].end()
-            end = headings[position + 1].start() if position + 1 < len(headings) else len(content)
+            start = headings[position][1]
+            end = headings[position + 1][0] if position + 1 < len(headings) else len(content)
         return content[start:end].strip() or None
 
     def parse_section_links(self, section_title: str) -> list[tuple[str, str]] | None:

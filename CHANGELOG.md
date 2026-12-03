@@ -3,7 +3,7 @@
 ## Unreleased
 
 * **Require Python 3.10 or newer**; tested on 3.10 - 3.15
-* Use [ruff](https://docs.astral.sh/ruff/) for linting and formatting instead of black and flake8; type hints use the Python 3.10 syntax (`list[str]`, `str | None`)
+* Use [ruff](https://docs.astral.sh/ruff/) for linting and formatting instead of black and flake8; type hints use the Python 3.10 syntax (`list[str]`, `str | None`) and docstrings are checked against the Google style
 * Fix use with non-Wikimedia sites
   * `page()` with `auto_suggest` now tries the exact title first and only falls back to a search suggestion when no such page exists; the top search hit is often a different page on wikis without CirrusSearch (also used by `geosearch(title=...)` and `categorytree`)
   * `content`, `summary`, `summarize()`, `sections`, `table_of_contents` and `section()` fall back to the parsed HTML when the TextExtracts extension is not installed

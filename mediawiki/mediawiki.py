@@ -1,6 +1,4 @@
-"""
-MediaWiki class module
-"""
+"""MediaWiki class module."""
 
 # MIT License
 # Author: Tyler Barrus (barrust@gmail.com)
@@ -32,7 +30,7 @@ from mediawiki.utilities import memoize
 
 
 class MediaWiki:
-    """MediaWiki API Wrapper Instance
+    """MediaWiki API Wrapper Instance.
 
     Args:
         url (str): API URL of the MediaWiki site; defaults to Wikipedia
@@ -48,7 +46,8 @@ class MediaWiki:
         password (str): The password to use to log into the MediaWiki
         proxies (str): A dictionary of specific proxies to use in the Requests libary
         verify_ssl (bool|str): Verify SSL Certificates to be passed directly into the Requests library
-        http_auth (tuple|callable): HTTP authenticator to be passed directly into the Requests library"""
+        http_auth (tuple|callable): HTTP authenticator to be passed directly into the Requests library
+    """
 
     __slots__ = [
         "_version",
@@ -79,7 +78,7 @@ class MediaWiki:
         verify_ssl: bool | str = True,
         http_auth: HTTPAuthenticator | None = None,
     ):
-        """Init Function"""
+        """Set up the session and read the site information; log in if credentials are given."""
         self._version = VERSION
         self._config = Configuration(
             lang=lang,
@@ -127,195 +126,207 @@ class MediaWiki:
     # non-settable properties
     @property
     def version(self) -> str:
-        """str: The version of the pymediawiki library
+        """str: The version of the pymediawiki library.
 
         Note:
-            Not settable"""
+            Not settable
+        """
         return self._version
 
     @property
     def api_version(self) -> str | None:
-        """str: API Version of the MediaWiki site
+        """str: API Version of the MediaWiki site.
 
         Note:
-            Not settable"""
+            Not settable
+        """
         return self._api_version_str
 
     @property
     def base_url(self) -> str:
-        """str: Base URL for the MediaWiki site
+        """str: Base URL for the MediaWiki site.
 
         Note:
-            Not settable"""
+            Not settable
+        """
         return self._base_url if self._base_url else ""
 
     @property
     def extensions(self) -> list[str]:
-        """list: Extensions installed on the MediaWiki site
+        """list: Extensions installed on the MediaWiki site.
 
         Note:
-            Not settable"""
+            Not settable
+        """
         return self._extensions if self._extensions else []
 
     # settable properties
     @property
     def rate_limit(self) -> bool:
-        """bool: Turn on or off Rate Limiting"""
+        """bool: Turn on or off Rate Limiting."""
         return self._config.rate_limit
 
     @rate_limit.setter
     def rate_limit(self, rate_limit: bool):
-        """Turn on or off rate limiting"""
+        """Turn on or off rate limiting."""
         self._config.rate_limit = rate_limit
         if self._config._clear_memoized:
             self.clear_memoized()
 
     @property
     def proxies(self) -> dict | None:
-        """dict: Turn on, off, or set proxy use with the Requests library"""
+        """dict: Turn on, off, or set proxy use with the Requests library."""
         return self._config.proxies
 
     @proxies.setter
     def proxies(self, proxies: dict | None):
-        """Turn on, off, or set proxy use through the Requests library"""
+        """Turn on, off, or set proxy use through the Requests library."""
         self._config.proxies = proxies
         if self._config._reset_session:
             self._reset_session()
 
     @property
     def use_cache(self) -> bool:
-        """bool: Whether caching should be used; on (**True**) or off (**False**)"""
+        """bool: Whether caching should be used; on (**True**) or off (**False**)."""
         return self._config.use_cache
 
     @use_cache.setter
     def use_cache(self, use_cache: bool):
-        """toggle using the cache or not"""
+        """Toggle using the cache or not."""
         self._config.use_cache = use_cache
 
     @property
     def rate_limit_min_wait(self) -> timedelta:
-        """timedelta: Time to wait between calls
+        """timedelta: Time to wait between calls.
 
         Note:
-             Only used if rate_limit is **True**"""
+             Only used if rate_limit is **True**
+        """
         return self._config.rate_limit_min_wait
 
     @rate_limit_min_wait.setter
     def rate_limit_min_wait(self, min_wait: timedelta):
-        """Set minimum wait to use for rate limiting"""
+        """Set minimum wait to use for rate limiting."""
         self._config.rate_limit_min_wait = min_wait
 
     @property
     def timeout(self) -> float | None:
-        """float: Response timeout for API requests
+        """float: Response timeout for API requests.
 
         Note:
-            Use **None** for no response timeout"""
+            Use **None** for no response timeout
+        """
         return self._config.timeout
 
     @timeout.setter
     def timeout(self, timeout: float | None):
-        """Set request timeout in seconds (or fractions of a second)"""
+        """Set request timeout in seconds (or fractions of a second)."""
         self._config.timeout = timeout
 
     @property
     def verify_ssl(self) -> bool | str:
-        """bool | str: Verify SSL when using requests or path to cert file"""
+        """bool | str: Verify SSL when using requests or path to cert file."""
         return self._config.verify_ssl
 
     @verify_ssl.setter
     def verify_ssl(self, verify_ssl: bool | str):
-        """Set request verify SSL parameter; defaults to True if issue"""
+        """Set request verify SSL parameter; defaults to True if issue."""
         self._config.verify_ssl = verify_ssl
         if self._config._reset_session:
             self._reset_session()
 
     @property
     def language(self) -> str:
-        """str: The API URL language, if possible this will update the API URL
+        """str: The API URL language, if possible this will update the API URL.
 
         Note:
             Use correct language titles with the updated API URL
         Note:
-            Some API URLs do not encode language; unable to update if this is the case"""
+            Some API URLs do not encode language; unable to update if this is the case
+        """
         return self._config.lang
 
     @language.setter
     def language(self, lang: str):
-        """Set the language to use; attempts to change the API URL"""
+        """Set the language to use; attempts to change the API URL."""
         self._config.lang = lang
         if self._config._clear_memoized:
             self.clear_memoized()
 
     @property
     def category_prefix(self) -> str:
-        """str: The category prefix to use when using category based functions
+        """str: The category prefix to use when using category based functions.
 
         Note:
-            Use the correct category name for the language selected"""
+            Use the correct category name for the language selected
+        """
         return self._config.category_prefix
 
     @category_prefix.setter
     def category_prefix(self, prefix: str):
-        """Set the category prefix correctly"""
+        """Set the category prefix correctly."""
         self._config.category_prefix = prefix
 
     @property
     def user_agent(self) -> str:
-        """str: User agent string
+        """str: User agent string.
 
-        Note: If using in as part of another project, this should be changed"""
+        Note: If using in as part of another project, this should be changed
+        """
         return self._config.user_agent
 
     @user_agent.setter
     def user_agent(self, user_agent: str):
-        """Set the new user agent string
+        """Set the new user agent string.
 
-        Note: Will need to re-log into the MediaWiki if user agent string is changed"""
+        Note: Will need to re-log into the MediaWiki if user agent string is changed
+        """
         self._config.user_agent = user_agent
         if self._config._reset_session:
             self._reset_session()
 
     @property
     def api_url(self) -> str:
-        """str: API URL of the MediaWiki site
+        """str: API URL of the MediaWiki site.
 
         Note:
-            Not settable; See :py:func:`mediawiki.MediaWiki.set_api_url`"""
+            Not settable; See :py:func:`mediawiki.MediaWiki.set_api_url`
+        """
         return self._config.api_url
 
     @property
     def memoized(self) -> dict[Any, Any]:
-        """dict: Return the memoize cache
+        """dict: Return the memoize cache.
 
         Note:
             Not settable; see
-            :py:func:`mediawiki.MediaWiki.clear_memoized`"""
+            :py:func:`mediawiki.MediaWiki.clear_memoized`
+        """
         return self._cache
 
     @property
     def refresh_interval(self) -> int | None:
-        """int: The interval at which the memoize cache is to be refresh"""
+        """int: The interval at which the memoize cache is to be refresh."""
         return self._config.refresh_interval
 
     @refresh_interval.setter
     def refresh_interval(self, refresh_interval: int):
-        """Set the new cache refresh interval"""
+        """Set the new cache refresh interval."""
         self._config.refresh_interval = refresh_interval
 
     @property
     def http_auth(self) -> HTTPAuthenticator | None:
-        """tuple|callable: HTTP authenticator to use to access the mediawiki site"""
+        """tuple|callable: HTTP authenticator to use to access the mediawiki site."""
         return self._config.http_auth
 
     @http_auth.setter
     def http_auth(self, http_auth: HTTPAuthenticator | None):
-        """Set the HTTP authenticator, if needed, to use to access the mediawiki site"""
+        """Set the HTTP authenticator, if needed, to use to access the mediawiki site."""
         self._config.http_auth = http_auth
         self._session.auth = http_auth
 
     def login(self, username: str, password: str, strict: bool = True) -> bool:
-        """Login as specified user
+        """Login as specified user.
 
         Args:
             username (str): The username to log in with
@@ -371,7 +382,7 @@ class MediaWiki:
         username: str | None = None,
         password: str | None = None,
     ):
-        """Set the API URL and language
+        """Set the API URL and language.
 
         Args:
             api_url (str): API URL to use
@@ -407,7 +418,7 @@ class MediaWiki:
         self.clear_memoized()
 
     def _reset_session(self):
-        """Set session information"""
+        """Set session information."""
         if self._session:
             self._session.close()
 
@@ -423,7 +434,7 @@ class MediaWiki:
         self._config._reset_session = False
 
     def clear_memoized(self):
-        """Clear memoized (cached) values"""
+        """Clear memoized (cached) values."""
         if hasattr(self, "_cache"):
             self._cache.clear()
         self._config._clear_memoized = False
@@ -431,10 +442,11 @@ class MediaWiki:
     # non-setup functions
     @property
     def supported_languages(self) -> dict[str, str]:
-        """dict: All supported language prefixes on the MediaWiki site
+        """dict: All supported language prefixes on the MediaWiki site.
 
         Note:
-            Not Settable"""
+            Not Settable
+        """
         if self.__supported_languages is None:
             res = self.wiki_request({"meta": "siteinfo", "siprop": "languages"})
             tmp = res["query"]["languages"]
@@ -444,10 +456,11 @@ class MediaWiki:
 
     @property
     def available_languages(self) -> dict[str, bool]:
-        """dict: All available language prefixes on the MediaWiki site
+        """dict: All available language prefixes on the MediaWiki site.
 
         Note:
-            Not Settable"""
+            Not Settable
+        """
         if self.__available_languages is None:
             available = {}
             for lang in self.supported_languages:
@@ -461,16 +474,17 @@ class MediaWiki:
 
     @property
     def logged_in(self) -> bool:
-        """bool: Returns if logged into the MediaWiki site"""
+        """bool: Returns if logged into the MediaWiki site."""
         return self._is_logged_in
 
     def random(self, pages: int = 1) -> str | list[str]:
-        """Request a random page title or list of random titles
+        """Request a random page title or list of random titles.
 
         Args:
             pages (int): Number of random pages to return
         Returns:
-            list or int: A list of random page titles or a random page title if pages = 1"""
+            list or int: A list of random page titles or a random page title if pages = 1
+        """
         if pages is None or pages < 1:
             raise ValueError("Number of pages must be greater than 0")
 
@@ -483,7 +497,7 @@ class MediaWiki:
 
     @memoize
     def allpages(self, query: str = "", results: int = 10) -> list[str]:
-        """Request all pages from mediawiki instance
+        """Request all pages from mediawiki instance.
 
         Args:
             query (str): Search string to use for pulling pages
@@ -507,7 +521,7 @@ class MediaWiki:
     def search(
         self, query: str, results: int = 10, suggestion: bool = False
     ) -> list[str] | tuple[list[str], str | None]:
-        """Search for similar titles
+        """Search for similar titles.
 
         Args:
             query (str): Page title
@@ -518,7 +532,6 @@ class MediaWiki:
         Note:
             Could add ability to continue past the limit of 500
         """
-
         self._check_query(query, "Query must be specified")
 
         max_pull = 500
@@ -546,8 +559,7 @@ class MediaWiki:
 
     @memoize
     def suggest(self, query: str) -> str | None:
-        """Gather suggestions based on the provided title or None if no
-        suggestions found
+        """Gather suggestions based on the provided title or None if no suggestions found.
 
         Args:
             query (str): Page title
@@ -569,8 +581,7 @@ class MediaWiki:
         auto_suggest: bool = True,
         results: int = 10,
     ) -> list[str]:
-        """Search for pages that relate to the provided geocoords or near
-        the page
+        """Search for pages that relate to the provided geocoords or near the page.
 
         Args:
             latitude (Decimal or None): Latitude geocoord; must be coercible to decimal
@@ -590,7 +601,7 @@ class MediaWiki:
         """
 
         def test_lat_long(val):
-            """handle testing lat and long"""
+            """Handle testing lat and long."""
             if not isinstance(val, Decimal):
                 error = (
                     "Latitude and Longitude must be specified either as "
@@ -625,8 +636,9 @@ class MediaWiki:
 
     @memoize
     def opensearch(self, query: str, results: int = 10, redirect: bool = True) -> list[tuple[str, str, str]]:
-        """Execute a MediaWiki opensearch request, similar to search box
-        suggestions and conforming to the OpenSearch specification
+        """Execute a MediaWiki opensearch request, similar to search box suggestions.
+
+        The request conforms to the OpenSearch specification.
 
         Args:
             query (str): Title to search for
@@ -634,11 +646,11 @@ class MediaWiki:
             redirect (bool): If **False** return the redirect itself, otherwise resolve redirects
         Returns:
             List: List of results that are stored in a tuple (Title, Summary, URL)
+
         Note:
             The Opensearch API does not support pulling more than the maximum of 500
         Raises:
         """
-
         self._check_query(query, "Query must be specified")
         max_pull = 500
 
@@ -659,23 +671,22 @@ class MediaWiki:
 
     @memoize
     def prefixsearch(self, prefix: str, results: int = 10) -> list[str]:
-        """ Perform a prefix search using the provided prefix string
+        """Perform a prefix search using the provided prefix string.
 
-            Args:
-                prefix (str): Prefix string to use for search
-                results (int): Number of pages with the prefix to return
-            Returns:
-                list: List of page titles
-            Note:
-                **Per the documentation:** "The purpose of this module is \
+        Args:
+            prefix (str): Prefix string to use for search
+            results (int): Number of pages with the prefix to return
+        Returns:
+            list: List of page titles
+        Note:
+            **Per the documentation:** "The purpose of this module is \
                 similar to action=opensearch: to take user input and provide \
                 the best-matching titles. Depending on the search engine \
                 backend, this might include typo correction, redirect \
                 avoidance, or other heuristics."
-            Note:
-                Could add ability to continue past the limit of 500
+        Note:
+            Could add ability to continue past the limit of 500
         """
-
         self._check_query(prefix, "Prefix must be specified")
 
         query_params = {
@@ -694,21 +705,22 @@ class MediaWiki:
 
     @memoize
     def summary(self, title: str, sentences: int = 0, chars: int = 0, auto_suggest: bool = True, redirect: bool = True):
-        """ Get the summary for the title in question
+        """Get the summary for the title in question.
 
-            Args:
-                title (str): Page title to summarize
-                sentences (int): Number of sentences to return in summary
-                chars (int): Number of characters to return in summary
-                auto_suggest (bool): Run auto-suggest on title before summarizing
-                redirect (bool): Use page redirect on title before summarizing
-            Returns:
-                str: The summarized results of the page
-            Note:
-                Precedence for parameters: sentences then chars; if both are \
+        Args:
+            title (str): Page title to summarize
+            sentences (int): Number of sentences to return in summary
+            chars (int): Number of characters to return in summary
+            auto_suggest (bool): Run auto-suggest on title before summarizing
+            redirect (bool): Use page redirect on title before summarizing
+        Returns:
+            str: The summarized results of the page
+        Note:
+            Precedence for parameters: sentences then chars; if both are \
                 0 then the entire first section is returned
-            Note:
-                If the page doesn't match the provided title, try setting auto_suggest to `False`"""
+        Note:
+            If the page doesn't match the provided title, try setting auto_suggest to `False`
+        """
         page_info = self.page(title, auto_suggest=auto_suggest, redirect=redirect)
         return page_info.summarize(sentences, chars)
 
@@ -716,16 +728,18 @@ class MediaWiki:
     def categorymembers(
         self, category: str, results: int = 10, subcategories: bool = True
     ) -> list[str] | tuple[list[str], list[str]]:
-        """Get information about a category: pages and subcategories
+        """Get information about a category: pages and subcategories.
 
         Args:
             category (str): Category name
             results (int): Number of result
             subcategories (bool): Include subcategories (**True**) or not (**False**)
+
         Returns:
             Tuple or List: Either a tuple ([pages], [subcategories]) or just the list of pages
         Note:
-            Set results to **None** to get all results"""
+            Set results to **None** to get all results
+        """
         self._check_query(category, "Category must be specified")
 
         max_pull = 500
@@ -778,7 +792,7 @@ class MediaWiki:
         return (pages, subcats) if subcategories else pages
 
     def categorytree(self, category: str, depth: int = 5) -> dict[str, Any]:
-        """Generate the Category Tree for the given categories
+        """Generate the Category Tree for the given categories.
 
         Args:
             category(str or list of strings): Category name(s)
@@ -799,8 +813,8 @@ class MediaWiki:
                     }
                 }
 
-        .. versionadded:: 0.3.10"""
-
+        .. versionadded:: 0.3.10
+        """
         # make it simple to use both a list or a single category term
         cats = [category] if not isinstance(category, list) else category
 
@@ -815,12 +829,12 @@ class MediaWiki:
         return results
 
     def page(self, title=None, pageid=None, auto_suggest=True, redirect=True, preload=False):
-        """Get MediaWiki page based on the provided title or pageid
+        """Get MediaWiki page based on the provided title or pageid.
 
         Args:
             title (str): Page title
             pageid (int): MediaWiki page identifier
-            auto-suggest (bool): **True:** Allow page title auto-suggest
+            auto_suggest (bool): **True:** Allow page title auto-suggest
             redirect (bool): **True:** Follow page redirects
             preload (bool): **True:** Load most page properties
         Raises:
@@ -831,7 +845,8 @@ class MediaWiki:
             Title takes precedence over pageid if both are provided
         Note:
             With auto_suggest, the exact title is tried first; search suggestions are only used when no page \
-            with that title exists"""
+            with that title exists
+        """
         if (title is None or title.strip() == "") and pageid is None:
             raise ValueError("Either a title or a pageid must be specified")
         if title:
@@ -850,17 +865,16 @@ class MediaWiki:
         return MediaWikiPage(self, pageid=pageid, redirect=redirect, preload=preload)
 
     def wiki_request(self, params: dict[str, Any]) -> dict[Any, Any]:
-        """ Make a request to the MediaWiki API using the given search
-            parameters
+        """Make a request to the MediaWiki API using the given search parameters.
 
-            Args:
-                params (dict): Request parameters
-            Returns:
-                A parsed dict of the JSON response
-            Note:
-                Useful when wanting to query the MediaWiki site for some \
-                value that is not part of the wrapper API """
-
+        Args:
+            params (dict): Request parameters
+        Returns:
+            A parsed dict of the JSON response
+        Note:
+            Useful when wanting to query the MediaWiki site for some \
+                value that is not part of the wrapper API
+        """
         params["format"] = "json"
         if "action" not in params:
             params["action"] = "query"
@@ -881,8 +895,7 @@ class MediaWiki:
 
     # Protected functions
     def _get_site_info(self):
-        """Parse out the Wikimedia site information including API Version and Extensions"""
-
+        """Parse out the Wikimedia site information including API Version and Extensions."""
         response = self.wiki_request({"meta": "siteinfo", "siprop": "extensions|general"})
 
         # parse what we need out here!
@@ -915,7 +928,7 @@ class MediaWiki:
     # end _get_site_info
 
     def _resolve_title(self, title: str) -> str | None:
-        """Return the canonical title (following redirects) if it exists, otherwise the search suggestion"""
+        """Return the canonical title (following redirects) if it exists, otherwise the search suggestion."""
         res = self.wiki_request({"titles": title, "redirects": ""})
         pages = res.get("query", {}).get("pages", {})
         for page in pages.values():
@@ -925,7 +938,7 @@ class MediaWiki:
 
     @staticmethod
     def _check_error_response(response, query: str):
-        """check for default error messages and throw correct exception"""
+        """Check for default error messages and throw correct exception."""
         if "error" in response:
             http_error = ["HTTP request timed out.", "Pool queue is full"]
             geo_error = [
@@ -942,7 +955,7 @@ class MediaWiki:
 
     @staticmethod
     def _check_query(value, message: str):
-        """check if the query is 'valid'"""
+        """Check if the query is 'valid'."""
         if value is None or value.strip() == "":
             raise ValueError(message)
 
@@ -964,7 +977,7 @@ class MediaWiki:
     def __cat_tree_rec(
         self, cat: str, depth: int, tree: dict[str, Any], level: int, categories: dict[str, Any], links: dict[str, Any]
     ):
-        """recursive function to build out the tree"""
+        """Recursive function to build out the tree."""
         tree[cat] = {}
         tree[cat]["depth"] = level
         tree[cat]["sub-categories"] = {}
@@ -1011,17 +1024,17 @@ class MediaWiki:
                 )
 
     def _get_response(self, params: dict[str, Any]) -> dict[str, Any]:
-        """wrap the call to the requests package"""
+        """Wrap the call to the requests package."""
         r = self._session.get(self._config.api_url, params=params, timeout=self._config.timeout)
         return self._parse_response(r)
 
     def _post_response(self, params: dict[str, Any]) -> dict[str, Any]:
-        """wrap a post call to the requests package"""
+        """Wrap a post call to the requests package."""
         r = self._session.post(self._config.api_url, data=params, timeout=self._config.timeout)
         return self._parse_response(r)
 
     def _parse_response(self, r: requests.Response) -> dict[str, Any]:
-        """Turn a requests response into the decoded JSON, raising a descriptive error otherwise"""
+        """Turn a requests response into the decoded JSON, raising a descriptive error otherwise."""
         if r.headers.get("cf-mitigated") == "challenge":
             raise MediaWikiForbidden(
                 f"{self.api_url} returned a bot-protection challenge (HTTP {r.status_code}); the site is blocking "

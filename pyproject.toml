@@ -13,5 +13,17 @@ line-length = 120
 target-version = "py310"
 
 [tool.ruff.lint]
-# pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify
-select = ["E", "W", "F", "I", "B", "UP", "SIM"]
+# pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify, pydocstyle
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "D"]
+# D105/D107: __init__ and magic methods; arguments are documented in the class docstring
+# D403: property docstrings start with their return type, e.g. "str | None: ..."
+ignore = ["D105", "D107", "D403"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# docstring rules apply to the library only
+"tests/**" = ["D"]
+"docs/**" = ["D"]
+"setup.py" = ["D"]

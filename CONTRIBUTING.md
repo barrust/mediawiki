@@ -156,6 +156,11 @@ ruff format .
 
 `ruff check --fix .` fixes most lint findings automatically.
 
+Docstrings in the library follow the
+[Google style](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings)
+(`Args:`, `Returns:`, `Raises:`, `Note:` sections), which ruff checks. Property
+docstrings start with their type, e.g. `"""str: The API URL of the site."""`.
+
 ### Code Contributors:
 
 A special thanks to all the code contributors to `pymediawiki`!

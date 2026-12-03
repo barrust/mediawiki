@@ -302,6 +302,36 @@ class TestPageSections(VCRTestCase):
         self.assertTrue(page.section("Climate"))
 
 
+class TestSectionText(VCRTestCase):
+    """section() on a page whose text contains "==" (it used to end the section there)"""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.page = site().page("Relational operator", auto_suggest=False)
+
+    def test_section_continues_past_equals(self):
+        text = self.page.section("Languages")
+        self.assertIn("==", text)
+        self.assertGreater(len(text), 1000)
+        self.assertFalse(text.rstrip().endswith("if (x"))
+
+    def test_every_section_ends_at_a_heading(self):
+        content = self.page.content
+        for title in self.page.sections:
+            text = self.page.section(title)
+            if text is None:
+                continue
+            end = content.index(text) + len(text)
+            rest = content[end:].lstrip("\n")
+            self.assertTrue(rest == "" or rest.startswith("="), title)
+
+    def test_intro(self):
+        intro = self.page.section(None)
+        self.assertTrue(self.page.content.startswith(intro))
+        self.assertEqual(intro, self.page.summary.strip())
+
+
 class TestHtmlParsing(VCRTestCase):
     """logos, hatnotes and section links parsed from the page HTML (current MediaWiki markup)"""
 

@@ -21,6 +21,8 @@ from mediawiki.exceptions import (
 from mediawiki.utilities import is_relative_url, str_or_unicode
 
 _HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
+# a section heading in the plain text content: a whole line such as "== Title ==" or "=== Sub-section ==="
+_SECTION_HEADING = re.compile(r"^(=+) *(.+?) *\1 *$", re.MULTILINE)
 _BLOCKS = ["p", "li", "dd", "dt", "pre", "blockquote", "br", "div"]
 # roughly what TextExtracts strips by default (plus `aside`, used for infoboxes on e.g. Fandom)
 _NON_TEXT = (
@@ -605,41 +607,18 @@ class MediaWikiPage:
         Note:
             This is a parsing operation and not part of the standard API
         """
+        content = self.content or ""
+        # only whole lines such as "== Title ==" are headings; "a == b" inside the text is not
+        headings = list(_SECTION_HEADING.finditer(content))
         if not section_title:
-            try:
-                content = self.content
-                index = 0
-            except ValueError:
-                return None
-            except IndexError:
-                pass
+            start, end = 0, headings[0].start() if headings else len(content)
         else:
-            section = f"== {section_title} =="
-            try:
-                # TODO, move index to find to remove exceptions
-                content = self.content
-                index = content.index(section) + len(section)
-
-                # ensure we have the full section header...
-                while True:
-                    if content[index + 1] == "=":
-                        index += 1
-                    else:
-                        break
-            except ValueError:
+            position = next((i for i, m in enumerate(headings) if m.group(2) == section_title), None)
+            if position is None:
                 return None
-            except IndexError:
-                pass
-
-        try:
-            next_index = self.content.index("==", index)
-        except ValueError:
-            next_index = len(self.content)
-
-        val = self.content[index:next_index].lstrip("=").strip()
-        if val == "":
-            return None
-        return val
+            start = headings[position].end()
+            end = headings[position + 1].start() if position + 1 < len(headings) else len(content)
+        return content[start:end].strip() or None
 
     def parse_section_links(self, section_title: str) -> list[tuple[str, str]] | None:
         """Parse all links within a section.

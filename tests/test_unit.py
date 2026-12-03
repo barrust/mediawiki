@@ -23,7 +23,7 @@ from mediawiki import (
 )
 from mediawiki.configuraton import Configuration
 from mediawiki.exceptions import MediaWikiForbidden
-from mediawiki.mediawikipage import _absolute_src, html_to_text
+from mediawiki.mediawikipage import MediaWikiPage, _absolute_src, html_to_text
 from mediawiki.utilities import is_relative_url, memoize, parse_all_arguments, str_or_unicode
 
 
@@ -130,6 +130,54 @@ class TestUtilities(unittest.TestCase):
         self.assertEqual(thing.double(2, extra=1), 5)
         self.assertEqual(thing.calls, 2)
         self.assertEqual(thing.memoized["defaults"]["double"], {"extra": 0})
+
+
+class TestSectionText(unittest.TestCase):
+    """MediaWikiPage.section() splits the plain text content at heading lines only"""
+
+    CONTENT = (
+        "Intro where x == y holds.\n\n"
+        "== Operators ==\nUse a == b to compare.\nAnd a != b otherwise.\n\n"
+        "=== Details ===\nMore about ==.\n\n"
+        "== Empty ==\n\n"
+        "=== Child ===\nOnly the child has text.\n\n"
+        "== Last ==\nThe end.\n\n"
+        "== Last ==\nA second section with the same title.\n"
+    )
+
+    def setUp(self):
+        self.page = MediaWikiPage.__new__(MediaWikiPage)
+        self.page._content = self.CONTENT
+
+    def test_intro(self):
+        self.assertEqual(self.page.section(None), "Intro where x == y holds.")
+        self.assertEqual(self.page.section(""), "Intro where x == y holds.")
+
+    def test_equals_signs_in_text(self):
+        self.assertEqual(self.page.section("Operators"), "Use a == b to compare.\nAnd a != b otherwise.")
+
+    def test_sub_section(self):
+        self.assertEqual(self.page.section("Details"), "More about ==.")
+
+    def test_empty_section(self):
+        self.assertIsNone(self.page.section("Empty"))
+        self.assertEqual(self.page.section("Child"), "Only the child has text.")
+
+    def test_last_and_duplicate_titles(self):
+        self.assertEqual(self.page.section("Last"), "The end.")
+
+    def test_missing(self):
+        self.assertIsNone(self.page.section("Nope"))
+        self.assertIsNone(self.page.section("Operators =="))
+
+    def test_title_must_match_exactly(self):
+        self.assertIsNone(self.page.section("Operator"))
+        self.assertIsNone(self.page.section("operators"))
+
+    def test_no_headings(self):
+        self.page._content = "Just one paragraph with a == b."
+        self.assertEqual(self.page.section(None), "Just one paragraph with a == b.")
+        self.assertIsNone(self.page.section("Anything"))
 
 
 class TestAbsoluteSrc(unittest.TestCase):

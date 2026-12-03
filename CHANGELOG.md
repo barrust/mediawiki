@@ -10,6 +10,7 @@
   * Clear errors for bot-protection challenges (e.g. Cloudflare), non-JSON responses, HTTP 429 and 5xx, instead of empty responses
   * `verify_ssl=False` and `timeout=None` are no longer ignored when passed to `MediaWiki()`
 * Support MediaWiki 1.43+ HTML in `parse_section_links()` and `logos`; `parse_section_links(None)` now stops at the first heading
+* `section()` ends a section at the next heading line; it used to stop at any `==` in the text, truncating sections that mention comparisons such as `a == b`
 * `logos` no longer prefixes a second scheme onto absolute image URLs
 * `langlinks` requests up to the maximum per call (was sending `cllimit` instead of `lllimit`)
 * `suggest()` returns the search suggestion when there are no search hits

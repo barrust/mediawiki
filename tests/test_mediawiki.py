@@ -204,6 +204,16 @@ class TestCache(VCRTestCase):
         wiki.search("chess", results=3)
         self.assertEqual(len(wiki.memoized["search"]), 2)
 
+    def test_positional_and_keyword_share_an_entry(self):
+        """search("chess", 3) and search("chess", results=3) are the same call and make one request"""
+        wiki = site()
+        with mock.patch.object(MediaWiki, "wiki_request", autospec=True, side_effect=MediaWiki.wiki_request) as request:
+            first = wiki.search("chess", 3)
+            second = wiki.search("chess", results=3)
+        self.assertEqual(first, second)
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(len(wiki.memoized["search"]), 1)
+
     def test_clear(self):
         wiki = site()
         wiki.search("chess")

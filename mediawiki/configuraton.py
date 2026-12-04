@@ -103,7 +103,7 @@ class Configuration:
         if rate_limit:
             self.rate_limit = rate_limit
 
-        if rate_limit_wait:
+        if rate_limit_wait is not None:  # timedelta(0) means no wait
             self._rate_limit_min_wait = rate_limit_wait
 
         if username:
@@ -115,8 +115,7 @@ class Configuration:
         if refresh_interval:
             self.refresh_interval = refresh_interval
 
-        if use_cache:
-            self.use_cache = use_cache
+        self.use_cache = use_cache  # False must turn the cache off
 
         if cache_size is not _UNSET:
             self.cache_size = cache_size

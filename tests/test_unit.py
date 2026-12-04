@@ -6,6 +6,7 @@ import io
 import sys
 import time
 import unittest
+from datetime import timedelta
 from unittest import mock
 
 import requests
@@ -237,6 +238,22 @@ class TestMemoize(unittest.TestCase):
         with mock.patch("mediawiki.utilities.time.time", return_value=1003.0):
             self.site.search("x")
         self.assertEqual(self.site.calls, 2)
+
+
+class TestZeroRateLimitWait(unittest.TestCase):
+    """MediaWiki(rate_limit_wait=timedelta(0)) means no wait between requests"""
+
+    def test_zero_wait_is_kept_and_never_sleeps(self):
+        with mock.patch.object(MediaWiki, "_get_site_info"):
+            wiki = MediaWiki(rate_limit=True, rate_limit_wait=timedelta(0))
+        self.assertEqual(wiki.rate_limit_min_wait, timedelta(0))
+        with (
+            mock.patch.object(MediaWiki, "_get_response", return_value={"query": {}}),
+            mock.patch("mediawiki.mediawiki.time.sleep") as sleep,
+        ):
+            for _ in range(3):
+                wiki.wiki_request({"meta": "siteinfo"})
+        sleep.assert_not_called()
 
 
 class TestCacheSizeSetting(unittest.TestCase):

@@ -453,6 +453,8 @@ class TestConfiguration(unittest.TestCase):
     def test_explicit_falsy_values(self):
         self.assertIs(Configuration(verify_ssl=False).verify_ssl, False)
         self.assertIsNone(Configuration(timeout=None).timeout)
+        self.assertIs(Configuration(use_cache=False).use_cache, False)
+        self.assertEqual(Configuration(rate_limit_wait=timedelta(0)).rate_limit_min_wait, timedelta(0))
 
     def test_repr_masks_credentials(self):
         """credentials never appear in repr(), which ends up in logs"""

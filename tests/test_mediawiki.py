@@ -52,7 +52,7 @@ class TestSiteInfo(VCRTestCase):
 
     def test_repr_config(self):
         expected = (
-            "Configuration(api_url=https://en.wikipedia.org/w/api.php, category_prefix=Category, "
+            "Configuration(api_url=https://en.wikipedia.org/w/api.php, cache_size=1000, category_prefix=Category, "
             "http_auth=None, lang=en, password=None, proxies=None, rate_limit=False, "
             "rate_limit_min_wait=0:00:00.050000, refresh_interval=None, timeout=15.0, use_cache=True, "
             f"user_agent={USER_AGENT}, username=None, verify_ssl=True)"
@@ -441,6 +441,14 @@ class TestConfiguration(unittest.TestCase):
         self.assertIs(config.verify_ssl, True)
         self.assertTrue(config.use_cache)
         self.assertFalse(config.rate_limit)
+
+    def test_cache_size(self):
+        self.assertEqual(Configuration().cache_size, 1000)
+        self.assertIsNone(Configuration(cache_size=None).cache_size)
+        self.assertEqual(Configuration(cache_size=5).cache_size, 5)
+        for bad in (0, -1, "10", 1.5, True):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                Configuration(cache_size=bad)
 
     def test_explicit_falsy_values(self):
         self.assertIs(Configuration(verify_ssl=False).verify_ssl, False)

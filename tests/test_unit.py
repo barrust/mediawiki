@@ -168,6 +168,65 @@ class TestMemoize(unittest.TestCase):
         self.assertEqual(self.site.calls, 2)
         self.assertEqual(self.site.memoized, {})
 
+    def _fill(self, *queries):
+        for query in queries:
+            self.site.search(query)
+
+    def test_cache_size_drops_least_recently_used(self):
+        self.site._config.cache_size = 2
+        self._fill("a", "b")
+        self.site.search("a")  # "a" is now more recently used than "b"
+        self._fill("c")
+        self.assertEqual([dict(key)["query"] for key in self.site.memoized["search"]], ["a", "c"])
+        calls = self.site.calls
+        self.site.search("a")
+        self.assertEqual(self.site.calls, calls)  # still cached
+        self.site.search("b")
+        self.assertEqual(self.site.calls, calls + 1)  # was dropped
+
+    def test_cache_size_is_per_method(self):
+        class Site(self.Site):
+            @memoize
+            def other(self, query):
+                return query
+
+        site = Site()
+        site._config.cache_size = 1
+        site.search("a")
+        site.other("a")
+        self.assertEqual(len(site.memoized["search"]), 1)
+        self.assertEqual(len(site.memoized["other"]), 1)
+
+    def test_cache_size_none_is_unlimited(self):
+        self.site._config.cache_size = None
+        self._fill(*(str(i) for i in range(1500)))
+        self.assertEqual(len(self.site.memoized["search"]), 1500)
+
+    def test_default_cache_size(self):
+        self._fill(*(str(i) for i in range(1005)))
+        self.assertEqual(len(self.site.memoized["search"]), 1000)
+
+    def test_failed_refresh_keeps_the_entry(self):
+        """if refreshing an expired result raises, the old result stays cached"""
+
+        class Site(self.Site):
+            failing = False
+
+            @memoize
+            def lookup(self, query):
+                if self.failing:
+                    raise RuntimeError("down")
+                return query
+
+        site = Site()
+        site._config.refresh_interval = 2
+        with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
+            site.lookup("x")
+        site.failing = True
+        with mock.patch("mediawiki.utilities.time.time", return_value=1003.0), self.assertRaises(RuntimeError):
+            site.lookup("x")
+        self.assertEqual(list(site.memoized["lookup"].values()), [(1000.0, "x")])
+
     def test_refresh_interval(self):
         self.site._config.refresh_interval = 2
         with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
@@ -178,6 +237,36 @@ class TestMemoize(unittest.TestCase):
         with mock.patch("mediawiki.utilities.time.time", return_value=1003.0):
             self.site.search("x")
         self.assertEqual(self.site.calls, 2)
+
+
+class TestCacheSizeSetting(unittest.TestCase):
+    """MediaWiki.cache_size validates the value and trims existing caches when lowered"""
+
+    def _site(self, **kwargs):
+        with mock.patch.object(MediaWiki, "_get_site_info"):
+            return MediaWiki(**kwargs)
+
+    def test_default_and_init(self):
+        self.assertEqual(self._site().cache_size, 1000)
+        self.assertIsNone(self._site(cache_size=None).cache_size)
+        self.assertEqual(self._site(cache_size=5).cache_size, 5)
+        with self.assertRaises(ValueError):
+            self._site(cache_size=0)
+
+    def test_lowering_trims_oldest(self):
+        wiki = self._site()
+        wiki.memoized["search"] = {("q", i): (0.0, i) for i in range(10)}
+        wiki.memoized["summary"] = {("q", i): (0.0, i) for i in range(3)}
+        wiki.cache_size = 4
+        self.assertEqual(wiki.cache_size, 4)
+        self.assertEqual(list(wiki.memoized["search"]), [("q", i) for i in range(6, 10)])
+        self.assertEqual(len(wiki.memoized["summary"]), 3)
+
+    def test_invalid_value_keeps_setting(self):
+        wiki = self._site(cache_size=5)
+        with self.assertRaises(ValueError):
+            wiki.cache_size = -1
+        self.assertEqual(wiki.cache_size, 5)
 
 
 class TestSectionText(unittest.TestCase):

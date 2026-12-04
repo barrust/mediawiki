@@ -11,7 +11,8 @@ def memoize(func: Callable) -> Callable:
     """Quick memoize decorator for class instance methods.
 
     Results are cached per method, keyed on the call's arguments matched to the method's parameters (defaults
-    filled in), so `search("x", 5)`, `search("x", results=5)` and `search("x", 5, False)` share one entry.
+    filled in), so `search("x", 5)`, `search("x", results=5)` and `search("x", 5, False)` share one entry. Each
+    method keeps at most `cache_size` results; when it's full, the least recently used result is dropped.
 
     Note:
         This assumes that the class of the memoized methods already has a `memoized` and
@@ -41,11 +42,24 @@ def memoize(func: Callable) -> Callable:
         refresh = obj._config.refresh_interval
         entry = cache.get(key)
         if entry is None or (refresh is not None and time.time() - entry[0] > refresh):
-            entry = (time.time(), func(*args, **kwargs))
-            cache[key] = entry
+            entry = (time.time(), func(*args, **kwargs))  # if this raises, the cache is left as it was
+        cache.pop(key, None)
+        cache[key] = entry  # (re-)inserting marks it as the most recently used
+        trim_cache(cache, obj._config.cache_size)
         return entry[1]
 
     return wrapper
+
+
+def trim_cache(cache: dict, limit: int | None) -> None:
+    """Drop the least recently used entries until `cache` holds at most `limit`; `None` means no limit.
+
+    Entries are kept in use order, oldest first: a cache hit moves its entry to the end.
+    """
+    if limit is None:
+        return
+    while len(cache) > limit:
+        del cache[next(iter(cache))]
 
 
 def str_or_unicode(text: str) -> str:

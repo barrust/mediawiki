@@ -115,12 +115,14 @@ class MediaWiki:
 
         # for login information
         self._is_logged_in = False
-        if self._config.username is not None and self._config.password is not None:
-            self.login(self._config.username, self._config.password)
-
         try:
+            if self._config.username is not None and self._config.password is not None:
+                self.login(self._config.username, self._config.password)
             self._get_site_info()
-        except MediaWikiException as exc:
+        except MediaWikiLoginError:
+            raise
+        except (rex.RequestException, MediaWikiException) as exc:
+            # unreachable host, network failure or not a MediaWiki API; the original error is kept as the cause
             raise MediaWikiAPIURLError(self._config.api_url) from exc
 
     # non-settable properties

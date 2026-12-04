@@ -283,6 +283,43 @@ class TestResponseHandling(unittest.TestCase):
         session.post.assert_called_once_with("https://example.org/w/api.php", data={"y": 2}, timeout=15.0)
 
 
+class TestStartupErrors(unittest.TestCase):
+    """MediaWiki() reports an unreachable site as MediaWikiAPIURLError (network failures can't be recorded)"""
+
+    URL = "https://no-such-wiki.example/w/api.php"
+
+    def test_connection_error(self):
+        error = requests.exceptions.ConnectionError("Name or service not known")
+        with (
+            mock.patch.object(requests.Session, "get", side_effect=error),
+            self.assertRaises(MediaWikiAPIURLError) as ctx,
+        ):
+            MediaWiki(url=self.URL)
+        self.assertEqual(ctx.exception.api_url, self.URL)
+        self.assertIs(ctx.exception.__cause__, error)
+
+    def test_timeout(self):
+        with (
+            mock.patch.object(requests.Session, "get", side_effect=requests.exceptions.ConnectTimeout("slow")),
+            self.assertRaises(MediaWikiAPIURLError),
+        ):
+            MediaWiki(url=self.URL)
+
+    def test_connection_error_during_login(self):
+        with (
+            mock.patch.object(requests.Session, "get", side_effect=requests.exceptions.ConnectionError("down")),
+            self.assertRaises(MediaWikiAPIURLError),
+        ):
+            MediaWiki(url=self.URL, username="user", password="pass")
+
+    def test_login_failure_still_raises_login_error(self):
+        with (
+            mock.patch.object(MediaWiki, "login", side_effect=MediaWikiLoginError("bad password")),
+            self.assertRaises(MediaWikiLoginError),
+        ):
+            MediaWiki(url=self.URL, username="user", password="pass")
+
+
 class TestSiteInfoParsing(unittest.TestCase):
     """MediaWiki._get_site_info against unusual site info responses"""
 

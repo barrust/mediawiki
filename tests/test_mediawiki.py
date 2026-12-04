@@ -414,6 +414,27 @@ class TestConfiguration(unittest.TestCase):
         self.assertIs(Configuration(verify_ssl=False).verify_ssl, False)
         self.assertIsNone(Configuration(timeout=None).timeout)
 
+    def test_repr_masks_credentials(self):
+        """credentials never appear in repr(), which ends up in logs"""
+        config = Configuration(username="bot@app", password="s3cret-pass", http_auth=("admin", "basic-pw"))
+        text = repr(config)
+        self.assertNotIn("s3cret-pass", text)
+        self.assertNotIn("basic-pw", text)
+        self.assertIn("password=***", text)
+        self.assertIn("http_auth=***", text)
+        self.assertIn("username=bot@app", text)
+
+    def test_repr_masks_callable_auth(self):
+        def auth(request):
+            return request
+
+        self.assertIn("http_auth=***", repr(Configuration(http_auth=auth)))
+
+    def test_repr_shows_unset_credentials(self):
+        text = repr(Configuration())
+        self.assertIn("password=None", text)
+        self.assertIn("http_auth=None", text)
+
     def test_lang_updates_url(self):
         config = Configuration()
         config.lang = "DE"

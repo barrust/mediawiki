@@ -1,5 +1,6 @@
 """Configuration module."""
 
+import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
@@ -12,6 +13,27 @@ HTTPAuthenticator = tuple[str, str] | Callable[[Any], Any]
 
 # Sentinel so that an explicit `timeout=None` (no timeout) can be told apart from "not provided"
 _UNSET: Any = object()
+
+# settings that are never shown in full by repr()
+_SECRET_SETTINGS = ("password", "http_auth")
+
+# language codes as used in Wikimedia subdomains, e.g. "en", "simple", "zh-min-nan", "be-x-old"
+_LANG_CODE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def validate_lang(lang: str) -> str:
+    """Return the language code in lower case, or raise ValueError if it isn't a plain language code.
+
+    The code becomes part of the API URL's host name, so anything else (dots, slashes, `?`, `#`) could send requests,
+    and any HTTP credentials, to a different host.
+
+    Raises:
+        ValueError: if `lang` is not a language code
+    """
+    code = str(lang).lower()
+    if len(code) > 50 or not _LANG_CODE.fullmatch(code):
+        raise ValueError(f"Invalid language code: {lang!r}")
+    return code
 
 
 @dataclass
@@ -98,14 +120,21 @@ class Configuration:
             self.http_auth = http_auth
 
     def __repr__(self):
-        """Return the settings, without the internal state."""
+        """Return the settings, without the internal state; credentials are masked."""
         keys = [
             x.replace("_", "", 1)
             for x in sorted(asdict(self).keys())
             if x not in ["_rate_limit_last_call", "_clear_memoized", "_reset_session"]
         ]
-        full = [f"{x}={self.__getattribute__(x)}" for x in keys]
+        full = [f"{x}={self._repr_value(x)}" for x in keys]
         return f"Configuration({', '.join(full)})"
+
+    def _repr_value(self, key: str) -> Any:
+        """Return a setting for display, masking credentials so they don't end up in logs."""
+        value = self.__getattribute__(key)
+        if key in _SECRET_SETTINGS and value is not None:
+            return "***"
+        return value
 
     @property
     def lang(self) -> str:
@@ -121,13 +150,14 @@ class Configuration:
     @lang.setter
     def lang(self, language: str):
         """Set the language to use; attempts to change the API URL."""
-        if self._lang == language.lower():
+        language = validate_lang(language)
+        if self._lang == language:
             return
         url = self._api_url
-        tmp = url.replace(f"/{self._lang}.", f"/{language.lower()}.")
+        tmp = url.replace(f"/{self._lang}.", f"/{language}.")
 
         self.api_url = tmp
-        self._lang = language.lower()
+        self._lang = language
         self._clear_memoized = True
 
     @property

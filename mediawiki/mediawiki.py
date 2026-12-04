@@ -13,7 +13,7 @@ from typing import Any
 import requests
 import requests.exceptions as rex
 
-from mediawiki.configuraton import VERSION, Configuration, HTTPAuthenticator
+from mediawiki.configuraton import VERSION, Configuration, HTTPAuthenticator, validate_lang
 from mediawiki.exceptions import (
     HTTPTimeoutError,
     MediaWikiAPIURLError,
@@ -80,9 +80,10 @@ class MediaWiki:
     ):
         """Set up the session and read the site information; log in if credentials are given."""
         self._version = VERSION
+        lang = validate_lang(lang)  # it becomes part of the URL's host name
         self._config = Configuration(
             lang=lang,
-            api_url=url.format(lang=lang.lower()),
+            api_url=url.format(lang=lang),
             category_prefix=cat_prefix,
             timeout=timeout,
             user_agent=user_agent,
@@ -394,10 +395,11 @@ class MediaWiki:
         Raises:
             :py:func:`mediawiki.exceptions.MediaWikiAPIURLError`: if the \
                 url is not a valid MediaWiki site or login fails
+            ValueError: if `lang` is not a language code (such as `en` or `zh-min-nan`)
         """
         old_api_url = self._config.api_url
         old_lang = self._config.lang
-        self._config.lang = lang.lower()
+        self._config.lang = lang  # validated by the setter
         self._config.api_url = api_url.format(lang=self._config.lang)
         self._config.username = username
         self._config.password = password

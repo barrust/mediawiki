@@ -61,7 +61,7 @@ To install ``mediawiki``, simply clone the `repository on GitHub
 
     $ python setup.py install
 
-``mediawiki`` supports python versions 3.7 - 3.13
+``mediawiki`` supports python versions 3.10 and newer (tested on 3.10 - 3.15)
 
 For *python 2.7* support, install `release 0.6.7 <https://github.com/barrust/mediawiki/releases/tag/v0.6.7>`__
 
@@ -86,12 +86,14 @@ To build the documentation yourself run:
 Automated Tests
 ------------------
 
-To run automated tests, one must simply run the following command from the
-downloaded folder:
+To run the automated tests, install the test dependencies and run ``pytest``
+from the downloaded folder. The tests replay recorded HTTP traffic (see
+``CONTRIBUTING.md``), so no internet access is needed:
 
 ::
 
-  $ python setup.py test
+  $ pip install pytest vcrpy
+  $ pytest
 
 
 Quickstart

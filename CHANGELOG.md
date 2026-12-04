@@ -1,5 +1,28 @@
 # MediaWiki Changelog
 
+## Unreleased
+
+* **Require Python 3.10 or newer**; tested on 3.10 - 3.15
+* Use [ruff](https://docs.astral.sh/ruff/) for linting and formatting instead of black and flake8; type hints use the Python 3.10 syntax (`list[str]`, `str | None`) and docstrings are checked against the Google style
+* Fix use with non-Wikimedia sites
+  * `page()` with `auto_suggest` now tries the exact title first and only falls back to a search suggestion when no such page exists; the top search hit is often a different page on wikis without CirrusSearch (also used by `geosearch(title=...)` and `categorytree`)
+  * `content`, `summary`, `summarize()`, `sections`, `table_of_contents` and `section()` fall back to the parsed HTML when the TextExtracts extension is not installed
+  * Clear errors for bot-protection challenges (e.g. Cloudflare), non-JSON responses, HTTP 429 and 5xx, instead of empty responses
+  * `verify_ssl=False` and `timeout=None` are no longer ignored when passed to `MediaWiki()`
+* Support MediaWiki 1.43+ HTML in `parse_section_links()` and `logos`; `parse_section_links(None)` now stops at the first heading
+* `section()` ends a section at the next heading line; it used to stop at any `==` in the text, truncating sections that mention comparisons such as `a == b`
+* `logos` no longer prefixes a second scheme onto absolute image URLs
+* `langlinks` requests up to the maximum per call (was sending `cllimit` instead of `lllimit`)
+* `suggest()` returns the search suggestion when there are no search hits
+* `prefixsearch(results=None)` no longer raises `TypeError`
+* `set_api_url()` starts a fresh session so cookies and login state don't carry over to the new site
+* `page(pageid=..., redirect=False)` honors `redirect`; invalid titles raise `PageError`
+* `categorytree` only retries network errors and no longer hides other exceptions
+* `login()` raises `MediaWikiLoginError` (when `strict`) if no login token can be retrieved
+* Printing pages and exceptions no longer fails when stdout can't encode the text
+* Fix changing `user_agent` after creation not taking effect (the session kept the old header)
+* Replace the JSON-mock test harness with tests that replay recorded HTTP traffic using [vcrpy](https://vcrpy.readthedocs.io), against Wikipedia, A Wiki of Ice and Fire, Arch Wiki, Gentoo Wiki and Coppermind
+
 ## Version 0.7.5
 
 * Move configuration items to a configuration data class

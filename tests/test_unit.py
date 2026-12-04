@@ -1,0 +1,386 @@
+"""
+Offline unit tests: exceptions, utilities, HTML-to-text conversion, response handling and site info parsing
+"""
+
+import io
+import sys
+import time
+import unittest
+from unittest import mock
+
+import requests
+
+from mediawiki import (
+    DisambiguationError,
+    HTTPTimeoutError,
+    MediaWiki,
+    MediaWikiAPIURLError,
+    MediaWikiCategoryTreeError,
+    MediaWikiException,
+    MediaWikiGeoCoordError,
+    MediaWikiLoginError,
+    PageError,
+    RedirectError,
+)
+from mediawiki.configuraton import Configuration
+from mediawiki.exceptions import MediaWikiForbidden
+from mediawiki.mediawikipage import MediaWikiPage, _absolute_src, html_to_text
+from mediawiki.utilities import is_relative_url, memoize, parse_all_arguments, str_or_unicode
+
+
+class TestExceptions(unittest.TestCase):
+    def test_mediawiki_exception(self):
+        err = MediaWikiException("Unknown Error")
+        self.assertEqual(err.error, "Unknown Error")
+        self.assertEqual(err.message, 'An unknown error occurred: "Unknown Error". Please report it on GitHub!')
+        self.assertEqual(str(err), err.message)
+
+    def test_page_error(self):
+        self.assertEqual(PageError(title="x").message, '"x" does not match any pages. Try another query!')
+        self.assertEqual(PageError(pageid=7).message, 'Page id "7" does not match any pages. Try another id!')
+        err = PageError()
+        self.assertEqual(err.title, "")
+        self.assertEqual(err.message, '"" does not match any pages. Try another query!')
+
+    def test_redirect_error(self):
+        err = RedirectError("x")
+        self.assertEqual(err.title, "x")
+        self.assertIn("resulted in a redirect", str(err))
+
+    def test_disambiguation_error(self):
+        details = [{"title": "B", "description": "b"}]
+        err = DisambiguationError("x", ["B", "A"], "https://example.org/x", details)
+        self.assertEqual(err.options, ["A", "B"])
+        self.assertEqual(err.unordered_options, ["B", "A"])
+        self.assertEqual(err.url, "https://example.org/x")
+        self.assertEqual(err.details, details)
+        self.assertEqual(err.message, '\n"x" may refer to: \n  A\n  B')
+
+    def test_http_timeout(self):
+        err = HTTPTimeoutError("query")
+        self.assertEqual(err.query, "query")
+        self.assertEqual(
+            err.message,
+            'Searching for "query" resulted in a timeout. Try again in a few seconds, and ensure you have rate '
+            "limiting set to True.",
+        )
+
+    def test_api_url_error(self):
+        err = MediaWikiAPIURLError("https://example.org")
+        self.assertEqual(err.api_url, "https://example.org")
+        self.assertEqual(err.message, "https://example.org is not a valid MediaWiki API URL")
+
+    def test_geo_coord_error(self):
+        err = MediaWikiGeoCoordError("bad")
+        self.assertEqual(err.error, "bad")
+        self.assertIn("bad", err.message)
+
+    def test_category_tree_error(self):
+        self.assertEqual(MediaWikiCategoryTreeError("Chess").category, "Chess")
+
+    def test_login_error(self):
+        err = MediaWikiLoginError("nope")
+        self.assertEqual(err.error, "nope")
+        self.assertEqual(str(err), "nope")
+
+    def test_forbidden(self):
+        self.assertEqual(str(MediaWikiForbidden("forbidden")), "forbidden")
+
+
+class TestUtilities(unittest.TestCase):
+    def test_relative_url(self):
+        self.assertIs(is_relative_url("http://www.google.com"), False)
+        self.assertIs(is_relative_url("ftp://somewhere.out.there"), False)
+        self.assertIs(is_relative_url("//cdn.somewhere.out.there/over.js"), False)
+        self.assertIs(is_relative_url("/wiki/Chess"), True)
+        self.assertIsNone(is_relative_url("#Chess_board"))
+
+    def test_str_or_unicode(self):
+        self.assertEqual(str_or_unicode("Ærø"), "Ærø")
+
+    def test_str_or_unicode_ascii_stdout(self):
+        with mock.patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding="ascii")):
+            self.assertEqual(str_or_unicode("Ærø"), "\\xc6r\\xf8")
+
+    def test_str_or_unicode_no_stdout(self):
+        with mock.patch.object(sys, "stdout", None):
+            self.assertEqual(str_or_unicode("Ærø"), "Ærø")
+
+    def test_parse_all_arguments(self):
+        def func(self, a, b=1, c="x"):
+            pass
+
+        self.assertEqual(parse_all_arguments(func), {"b": 1, "c": "x"})
+
+    def test_memoize(self):
+        class Thing:
+            def __init__(self):
+                self.memoized = {}
+                self._config = Configuration()
+                self.calls = 0
+
+            @memoize
+            def double(self, value, extra=0):
+                self.calls += 1
+                return value * 2 + extra
+
+        thing = Thing()
+        self.assertEqual(thing.double(2), 4)
+        self.assertEqual(thing.double(2), 4)
+        self.assertEqual(thing.calls, 1)
+        self.assertEqual(thing.double(2, extra=1), 5)
+        self.assertEqual(thing.calls, 2)
+        self.assertEqual(thing.memoized["defaults"]["double"], {"extra": 0})
+
+
+class TestSectionText(unittest.TestCase):
+    """MediaWikiPage.section() splits the plain text content at heading lines only"""
+
+    CONTENT = (
+        "Intro where x == y holds.\n\n"
+        "== Operators ==\nUse a == b to compare.\nAnd a != b otherwise.\n\n"
+        "=== Details ===\nMore about ==.\n\n"
+        "== Empty ==\n\n"
+        "=== Child ===\nOnly the child has text.\n\n"
+        "== Last ==\nThe end.\n\n"
+        "== Last ==\nA second section with the same title.\n"
+    )
+
+    def setUp(self):
+        self.page = MediaWikiPage.__new__(MediaWikiPage)
+        self.page._content = self.CONTENT
+
+    def test_intro(self):
+        self.assertEqual(self.page.section(None), "Intro where x == y holds.")
+        self.assertEqual(self.page.section(""), "Intro where x == y holds.")
+
+    def test_equals_signs_in_text(self):
+        self.assertEqual(self.page.section("Operators"), "Use a == b to compare.\nAnd a != b otherwise.")
+
+    def test_sub_section(self):
+        self.assertEqual(self.page.section("Details"), "More about ==.")
+
+    def test_empty_section(self):
+        self.assertIsNone(self.page.section("Empty"))
+        self.assertEqual(self.page.section("Child"), "Only the child has text.")
+
+    def test_last_and_duplicate_titles(self):
+        self.assertEqual(self.page.section("Last"), "The end.")
+
+    def test_missing(self):
+        self.assertIsNone(self.page.section("Nope"))
+        self.assertIsNone(self.page.section("Operators =="))
+
+    def test_title_must_match_exactly(self):
+        self.assertIsNone(self.page.section("Operator"))
+        self.assertIsNone(self.page.section("operators"))
+
+    def test_no_headings(self):
+        self.page._content = "Just one paragraph with a == b."
+        self.assertEqual(self.page.section(None), "Just one paragraph with a == b.")
+        self.assertIsNone(self.page.section("Anything"))
+
+    def test_not_headings(self):
+        """lines of only "=", or with unbalanced "=", are text"""
+        self.page._content = "Intro.\n====\n= a ==\n== Real ==\nText.\n"
+        self.assertEqual(self.page.section(None), "Intro.\n====\n= a ==")
+        self.assertEqual(self.page.section("Real"), "Text.")
+
+    def test_long_lines_stay_fast(self):
+        """heading detection is linear; a backtracking regex took tens of seconds on lines like these"""
+        for line in ("=" * 100_000, "== " + " " * 100_000 + "x", "=" * 100_000 + " x"):
+            self.page._content = f"Intro.\n{line}\n== Real ==\nText.\n"
+            start = time.perf_counter()
+            self.assertEqual(self.page.section("Real"), "Text.")
+            self.assertLess(time.perf_counter() - start, 1.0)
+
+
+class TestAbsoluteSrc(unittest.TestCase):
+    def test_forms(self):
+        base = "https://wiki.example.org"
+        self.assertEqual(_absolute_src("//cdn.example.org/a.png", base), "https://cdn.example.org/a.png")
+        self.assertEqual(_absolute_src("/images/a.png", base), "https://wiki.example.org/images/a.png")
+        self.assertEqual(_absolute_src("https://cdn.example.org/a.png", base), "https://cdn.example.org/a.png")
+
+
+class TestHtmlToText(unittest.TestCase):
+    def test_headings_and_paragraphs(self):
+        html = (
+            '<div class="mw-parser-output"><p>Intro <b>text</b>.</p>'
+            '<div class="mw-heading mw-heading2"><h2 id="One">One</h2><span class="mw-editsection">[edit]</span></div>'
+            '<p>First.</p><h3><span class="mw-headline" id="Two">Two</span></h3><ul><li>a</li><li>b</li></ul></div>'
+        )
+        self.assertEqual(html_to_text(html), "Intro text.\n\n== One ==\nFirst.\n\n=== Two ===\na\nb")
+
+    def test_strips_non_text(self):
+        html = (
+            '<div class="mw-parser-output"><table class="infobox"><tr><td>box</td></tr></table>'
+            '<div class="hatnote">For other uses</div><aside>side</aside><div class="sidebar"><p>Related</p></div>'
+            '<p>Body<sup class="reference">[1]</sup>.</p><style>.x{}</style><figure>pic</figure></div>'
+        )
+        self.assertEqual(html_to_text(html), "Body.")
+
+    def test_keeps_wrapping_divs(self):
+        html = '<div class="mw-parser-output"><div class="wrapper"><h2>Head</h2><p>Kept.</p></div></div>'
+        self.assertEqual(html_to_text(html), "== Head ==\nKept.")
+
+    def test_empty(self):
+        self.assertEqual(html_to_text(""), "")
+        self.assertEqual(html_to_text(None), "")
+
+
+class TestResponseHandling(unittest.TestCase):
+    """MediaWiki._parse_response turns HTTP responses into JSON or descriptive errors"""
+
+    @staticmethod
+    def _response(status, body, headers=None):
+        resp = requests.Response()
+        resp.status_code = status
+        resp._content = body.encode("utf-8")
+        resp.headers.update(headers or {})
+        return resp
+
+    def setUp(self):
+        self.wiki = MediaWiki.__new__(MediaWiki)
+        self.wiki._config = Configuration(api_url="https://example.org/w/api.php")
+
+    def test_json(self):
+        resp = self._response(200, '{"query": {}}', {"content-type": "application/json"})
+        self.assertEqual(self.wiki._parse_response(resp), {"query": {}})
+
+    def test_bot_challenge(self):
+        resp = self._response(403, "<html>Just a moment...</html>", {"cf-mitigated": "challenge"})
+        with self.assertRaises(MediaWikiForbidden) as ctx:
+            self.wiki._parse_response(resp)
+        self.assertIn("bot-protection challenge", str(ctx.exception))
+
+    def test_forbidden(self):
+        with self.assertRaises(MediaWikiForbidden) as ctx:
+            self.wiki._parse_response(self._response(403, "no"))
+        self.assertIn("403 Forbidden", str(ctx.exception))
+
+    def test_rate_limited_or_server_error(self):
+        for status in (429, 500, 503):
+            with self.assertRaises(HTTPTimeoutError) as ctx:
+                self.wiki._parse_response(self._response(status, "busy"))
+            self.assertIn(f"HTTP {status}", ctx.exception.query)
+
+    def test_not_json(self):
+        resp = self._response(200, "<html>not the api</html>", {"content-type": "text/html"})
+        with self.assertRaises(MediaWikiException) as ctx:
+            self.wiki._parse_response(resp)
+        self.assertIn("non-JSON", str(ctx.exception))
+        self.assertIn("text/html", str(ctx.exception))
+
+    def test_get_and_post_use_session(self):
+        session = mock.Mock()
+        session.get.return_value = self._response(200, '{"a": 1}')
+        session.post.return_value = self._response(200, '{"b": 2}')
+        self.wiki._session = session
+        self.assertEqual(self.wiki._get_response({"x": 1}), {"a": 1})
+        self.assertEqual(self.wiki._post_response({"y": 2}), {"b": 2})
+        session.get.assert_called_once_with("https://example.org/w/api.php", params={"x": 1}, timeout=15.0)
+        session.post.assert_called_once_with("https://example.org/w/api.php", data={"y": 2}, timeout=15.0)
+
+
+class TestStartupErrors(unittest.TestCase):
+    """MediaWiki() reports an unreachable site as MediaWikiAPIURLError (network failures can't be recorded)"""
+
+    URL = "https://no-such-wiki.example/w/api.php"
+
+    def test_connection_error(self):
+        error = requests.exceptions.ConnectionError("Name or service not known")
+        with (
+            mock.patch.object(requests.Session, "get", side_effect=error),
+            self.assertRaises(MediaWikiAPIURLError) as ctx,
+        ):
+            MediaWiki(url=self.URL)
+        self.assertEqual(ctx.exception.api_url, self.URL)
+        self.assertIs(ctx.exception.__cause__, error)
+
+    def test_timeout(self):
+        with (
+            mock.patch.object(requests.Session, "get", side_effect=requests.exceptions.ConnectTimeout("slow")),
+            self.assertRaises(MediaWikiAPIURLError),
+        ):
+            MediaWiki(url=self.URL)
+
+    def test_connection_error_during_login(self):
+        with (
+            mock.patch.object(requests.Session, "get", side_effect=requests.exceptions.ConnectionError("down")),
+            self.assertRaises(MediaWikiAPIURLError),
+        ):
+            MediaWiki(url=self.URL, username="user", password="pass")
+
+    def test_login_failure_still_raises_login_error(self):
+        with (
+            mock.patch.object(MediaWiki, "login", side_effect=MediaWikiLoginError("bad password")),
+            self.assertRaises(MediaWikiLoginError),
+        ):
+            MediaWiki(url=self.URL, username="user", password="pass")
+
+
+class TestSiteInfoParsing(unittest.TestCase):
+    """MediaWiki._get_site_info against unusual site info responses"""
+
+    def _site_info(self, general, extensions=None):
+        wiki = MediaWiki.__new__(MediaWiki)
+        wiki._config = Configuration()
+        response = {"query": {"general": general}}
+        if extensions is not None:
+            response["query"]["extensions"] = extensions
+        with mock.patch.object(MediaWiki, "wiki_request", return_value=response):
+            wiki._get_site_info()
+        return wiki
+
+    def test_versions(self):
+        for generator, expected in [
+            ("MediaWiki 1.43.0", "1.43.0"),
+            ("MediaWiki 1.44.0-wmf.5", "1.44.0"),
+            ("MediaWiki 1.39.4+dfsg-1", "1.39.4"),
+            ("MediaWiki 1.27", "1.27"),
+        ]:
+            wiki = self._site_info({"generator": generator, "server": "https://x.org", "base": "https://x.org/"})
+            self.assertEqual(wiki.api_version, expected, generator)
+
+    def test_bad_version(self):
+        with self.assertRaises(MediaWikiException):
+            self._site_info({"generator": "Something else", "server": "https://x.org"})
+
+    def test_protocol_relative_server(self):
+        https = self._site_info({"generator": "MediaWiki 1.43", "server": "//x.org", "base": "https://x.org/wiki/M"})
+        self.assertEqual(https.base_url, "https://x.org")
+        http = self._site_info({"generator": "MediaWiki 1.43", "server": "//x.org", "base": "http://x.org/wiki/M"})
+        self.assertEqual(http.base_url, "http://x.org")
+
+    def test_missing_server(self):
+        with self.assertRaises(MediaWikiException):
+            self._site_info({"generator": "MediaWiki 1.43", "server": ""})
+
+    def test_extensions(self):
+        wiki = self._site_info(
+            {"generator": "MediaWiki 1.43", "server": "https://x.org"},
+            [{"name": "B"}, {"name": "A"}, {"name": "B"}, {"type": "no name"}],
+        )
+        self.assertEqual(wiki.extensions, ["A", "B"])
+        self.assertEqual(self._site_info({"generator": "MediaWiki 1.43", "server": "https://x.org"}).extensions, [])
+
+    def test_missing_query(self):
+        wiki = MediaWiki.__new__(MediaWiki)
+        wiki._config = Configuration()
+        with (
+            mock.patch.object(MediaWiki, "wiki_request", return_value={}),
+            self.assertRaises(MediaWikiException),
+        ):
+            wiki._get_site_info()
+
+    def test_empty_defaults(self):
+        wiki = MediaWiki.__new__(MediaWiki)
+        wiki._base_url = None
+        wiki._extensions = None
+        self.assertEqual(wiki.base_url, "")
+        self.assertEqual(wiki.extensions, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

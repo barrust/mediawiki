@@ -1,6 +1,4 @@
-"""
-mediawiki module initialization
-"""
+"""mediawiki module initialization."""
 
 from mediawiki.configuraton import URL, VERSION
 from mediawiki.exceptions import (

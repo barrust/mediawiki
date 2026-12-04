@@ -460,20 +460,23 @@ class MediaWiki:
 
     @property
     def available_languages(self) -> dict[str, bool]:
-        """dict: All available language prefixes on the MediaWiki site.
+        """dict: Whether each supported language has an edition of this wiki, keyed by language code.
 
         Note:
             Not Settable
+        Note:
+            Based on the language editions listed in the site's interwiki map, so it works for any MediaWiki site
+            and takes a single request. Some editions live under a different subdomain than their language code
+            (e.g. `nb` on `no.wikipedia.org`).
         """
         if self.__available_languages is None:
-            available = {}
-            for lang in self.supported_languages:
-                try:
-                    MediaWiki(lang=lang)
-                    available[lang] = True
-                except (rex.ConnectionError, rex.ConnectTimeout, MediaWikiException, MediaWikiAPIURLError):
-                    available[lang] = False
-            self.__available_languages = available
+            res = self.wiki_request({"meta": "siteinfo", "siprop": "general|interwikimap"})
+            self._check_error_response(res, "interwikimap")
+            query = res.get("query", {})
+            editions = {iw["prefix"] for iw in query.get("interwikimap", []) if "language" in iw}
+            if query.get("general", {}).get("lang"):
+                editions.add(query["general"]["lang"])  # the site's own content language
+            self.__available_languages = {lang: lang in editions for lang in self.supported_languages}
         return self.__available_languages
 
     @property

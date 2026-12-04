@@ -10,7 +10,7 @@ from unittest import mock
 
 from mediawiki import MediaWiki, MediaWikiAPIURLError, MediaWikiLoginError, __version__
 from mediawiki.configuraton import Configuration
-from tests.utilities import AWOIAF, NOT_AN_API, USER_AGENT, WIKIPEDIA, WIKIPEDIA_FR, VCRTestCase, site
+from tests.utilities import AWOIAF, MINECRAFT, NOT_AN_API, USER_AGENT, WIKIPEDIA, WIKIPEDIA_FR, VCRTestCase, site
 
 
 class TestSiteInfo(VCRTestCase):
@@ -289,19 +289,41 @@ class TestLanguage(VCRTestCase):
         self.assertEqual(langs["fr"], "français")
         self.assertGreater(len(langs), 300)
 
-    def test_available_languages(self):
-        """each supported language is checked by building a site for it"""
+
+class TestAvailableLanguages(VCRTestCase):
+    """available_languages: which supported languages have an edition of the wiki, from its interwiki map"""
+
+    def test_wikipedia(self):
         wiki = site()
-        wiki._MediaWiki__supported_languages = {"en": "English", "xx": "Unknown"}
+        available = wiki.available_languages
+        self.assertEqual(set(available), set(wiki.supported_languages))
+        self.assertTrue(available["en"])  # the site itself
+        self.assertTrue(available["fr"])
+        self.assertTrue(available["nb"])  # the edition lives at no.wikipedia.org
+        self.assertFalse(available["en-gb"])  # an interface language without its own edition
+        self.assertGreater(sum(available.values()), 300)
 
-        def fake_site(lang):
-            if lang == "xx":
-                raise MediaWikiAPIURLError("https://xx.wikipedia.org/w/api.php")
-            return object()
+    def test_few_requests_no_other_sites(self):
+        """one request for the editions (plus one for the supported languages), and no site objects per language"""
+        wiki = site()
+        with (
+            mock.patch.object(MediaWiki, "wiki_request", autospec=True, side_effect=MediaWiki.wiki_request) as request,
+            mock.patch.object(MediaWiki, "_get_site_info") as site_info,
+        ):
+            first = wiki.available_languages
+            second = wiki.available_languages
+        self.assertIs(first, second)  # cached
+        self.assertLessEqual(request.call_count, 2)
+        site_info.assert_not_called()
 
-        with mock.patch("mediawiki.mediawiki.MediaWiki", side_effect=fake_site):
-            self.assertEqual(wiki.available_languages, {"en": True, "xx": False})
-        self.assertEqual(wiki.available_languages, {"en": True, "xx": False})  # cached
+    def test_other_site(self):
+        """works for any MediaWiki site, not just Wikipedia"""
+        wiki = site(MINECRAFT)
+        available = wiki.available_languages
+        self.assertTrue(available["en"])
+        self.assertTrue(available["de"])
+        self.assertFalse(available["en-gb"])
+        self.assertEqual(wiki.api_url, MINECRAFT)
 
 
 class TestSetApiUrl(VCRTestCase):

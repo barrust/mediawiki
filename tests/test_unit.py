@@ -25,7 +25,7 @@ from mediawiki import (
 from mediawiki.configuraton import Configuration, validate_lang
 from mediawiki.exceptions import MediaWikiForbidden
 from mediawiki.mediawikipage import MediaWikiPage, _absolute_src, html_to_text
-from mediawiki.utilities import is_relative_url, memoize, parse_all_arguments, str_or_unicode
+from mediawiki.utilities import is_relative_url, memoize, str_or_unicode
 
 
 class TestExceptions(unittest.TestCase):
@@ -106,31 +106,78 @@ class TestUtilities(unittest.TestCase):
         with mock.patch.object(sys, "stdout", None):
             self.assertEqual(str_or_unicode("Ærø"), "Ærø")
 
-    def test_parse_all_arguments(self):
-        def func(self, a, b=1, c="x"):
-            pass
 
-        self.assertEqual(parse_all_arguments(func), {"b": 1, "c": "x"})
+class TestMemoize(unittest.TestCase):
+    """the cache keys on the call's arguments matched to the method's parameters"""
 
-    def test_memoize(self):
-        class Thing:
-            def __init__(self):
-                self.memoized = {}
-                self._config = Configuration()
-                self.calls = 0
+    class Site:
+        def __init__(self):
+            self.memoized = {}
+            self._config = Configuration()
+            self.calls = 0
 
-            @memoize
-            def double(self, value, extra=0):
-                self.calls += 1
-                return value * 2 + extra
+        @memoize
+        def search(self, query, results=10, suggestion=False):
+            self.calls += 1
+            return f"{query}/{results!r}/{suggestion}"
 
-        thing = Thing()
-        self.assertEqual(thing.double(2), 4)
-        self.assertEqual(thing.double(2), 4)
-        self.assertEqual(thing.calls, 1)
-        self.assertEqual(thing.double(2, extra=1), 5)
-        self.assertEqual(thing.calls, 2)
-        self.assertEqual(thing.memoized["defaults"]["double"], {"extra": 0})
+    def setUp(self):
+        self.site = self.Site()
+
+    def test_repeat_call_is_cached(self):
+        self.assertEqual(self.site.search("x"), "x/10/False")
+        self.assertEqual(self.site.search("x"), "x/10/False")
+        self.assertEqual(self.site.calls, 1)
+
+    def test_positional_and_keyword_share_an_entry(self):
+        self.site.search("x", 5)
+        self.site.search("x", results=5)
+        self.site.search(query="x", results=5, suggestion=False)
+        self.assertEqual(self.site.calls, 1)
+        self.assertEqual(len(self.site.memoized["search"]), 1)
+
+    def test_explicit_defaults_share_an_entry(self):
+        self.site.search("x")
+        self.site.search("x", 10, False)
+        self.assertEqual(self.site.calls, 1)
+
+    def test_key_records_the_values_used(self):
+        self.site.search("x", 5)
+        (key,) = self.site.memoized["search"]
+        self.assertEqual(key, (("query", "x"), ("results", 5), ("suggestion", False)))
+
+    def test_different_values_stay_separate(self):
+        self.assertEqual(self.site.search("x", results="5"), "x/'5'/False")
+        self.assertEqual(self.site.search("x", results=5), "x/5/False")
+        self.assertEqual(self.site.calls, 2)
+
+    def test_unhashable_argument_is_not_cached(self):
+        self.assertEqual(self.site.search(["x"]), "['x']/10/False")
+        self.assertEqual(self.site.search(["x"]), "['x']/10/False")
+        self.assertEqual(self.site.calls, 2)
+        self.assertNotIn("search", self.site.memoized)
+
+    def test_invalid_call_raises_normally(self):
+        with self.assertRaises(TypeError):
+            self.site.search("x", nonsense=1)
+
+    def test_cache_off(self):
+        self.site._config.use_cache = False
+        self.site.search("x")
+        self.site.search("x")
+        self.assertEqual(self.site.calls, 2)
+        self.assertEqual(self.site.memoized, {})
+
+    def test_refresh_interval(self):
+        self.site._config.refresh_interval = 2
+        with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
+            self.site.search("x")
+        with mock.patch("mediawiki.utilities.time.time", return_value=1001.0):
+            self.site.search("x")
+        self.assertEqual(self.site.calls, 1)
+        with mock.patch("mediawiki.utilities.time.time", return_value=1003.0):
+            self.site.search("x")
+        self.assertEqual(self.site.calls, 2)
 
 
 class TestSectionText(unittest.TestCase):

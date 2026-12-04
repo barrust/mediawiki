@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* `html` and disambiguation details use `action=parse`; the `rvparse` option they used is deprecated in MediaWiki (the HTML is unchanged)
 * Security: the configuration's `repr()` masks `password` and `http_auth` instead of printing them
 * Security: the language must be a language code such as `en` or `zh-min-nan`; anything else raises `ValueError` before a request is made. It becomes part of the API host name, so a value such as `evil.example/x?` could send requests, with any HTTP credentials, to another host
 * **Require Python 3.10 or newer**; tested on 3.10 - 3.15

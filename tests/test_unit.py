@@ -22,7 +22,7 @@ from mediawiki import (
     PageError,
     RedirectError,
 )
-from mediawiki.configuraton import Configuration
+from mediawiki.configuraton import Configuration, validate_lang
 from mediawiki.exceptions import MediaWikiForbidden
 from mediawiki.mediawikipage import MediaWikiPage, _absolute_src, html_to_text
 from mediawiki.utilities import is_relative_url, memoize, parse_all_arguments, str_or_unicode
@@ -318,6 +318,53 @@ class TestStartupErrors(unittest.TestCase):
             self.assertRaises(MediaWikiLoginError),
         ):
             MediaWiki(url=self.URL, username="user", password="pass")
+
+
+class TestLanguageCodes(unittest.TestCase):
+    """the language code becomes part of the API host name, so only real language codes are accepted"""
+
+    VALID = ["en", "FR", "simple", "zh-min-nan", "be-x-old", "roa-tara", "nds-nl"]
+    INVALID = ["evil.example/x?", "attacker.example#", "en.evil", "a/b", "en wiki", "-en", "en-", "en--x", "", "x" * 51]
+
+    def test_valid(self):
+        for lang in self.VALID:
+            self.assertEqual(validate_lang(lang), lang.lower())
+
+    def test_invalid(self):
+        for lang in self.INVALID:
+            with self.assertRaises(ValueError, msg=lang):
+                validate_lang(lang)
+
+    def test_config_setter(self):
+        config = Configuration()
+        with self.assertRaises(ValueError):
+            config.lang = "evil.example/x?"
+        self.assertEqual(config.lang, "en")
+        self.assertEqual(config.api_url, "https://en.wikipedia.org/w/api.php")
+
+    def test_mediawiki_init_sends_no_request(self):
+        with mock.patch.object(requests.Session, "get") as get, self.assertRaises(ValueError):
+            MediaWiki(lang="evil.example/x?")
+        get.assert_not_called()
+
+    def _site(self):
+        with mock.patch.object(MediaWiki, "_get_site_info"):
+            return MediaWiki()
+
+    def test_language_setter(self):
+        wiki = self._site()
+        with self.assertRaises(ValueError):
+            wiki.language = "attacker.example#"
+        self.assertEqual(wiki.language, "en")
+        self.assertEqual(wiki.api_url, "https://en.wikipedia.org/w/api.php")
+
+    def test_set_api_url(self):
+        wiki = self._site()
+        with mock.patch.object(requests.Session, "get") as get, self.assertRaises(ValueError):
+            wiki.set_api_url(lang="evil.example/x?")
+        get.assert_not_called()
+        self.assertEqual(wiki.language, "en")
+        self.assertEqual(wiki.api_url, "https://en.wikipedia.org/w/api.php")
 
 
 class TestSiteInfoParsing(unittest.TestCase):

@@ -25,6 +25,7 @@ AWOIAF = "https://awoiaf.westeros.org/api.php"  # A Wiki of Ice and Fire
 ARCH = "https://wiki.archlinux.org/api.php"  # no TextExtracts, no CirrusSearch
 GENTOO = "https://wiki.gentoo.org/api.php"  # no TextExtracts, no CirrusSearch
 COPPERMIND = "https://coppermind.net/w/api.php"  # MediaWiki 1.35, absolute image URLs
+MINECRAFT = "https://minecraft.wiki/api.php"  # language editions on their own subdomains
 NOT_AN_API = "https://en.wikipedia.org/wiki/Main_Page"  # serves HTML, not the API
 
 USER_AGENT = "pymediawiki-tests/1.0 (https://github.com/barrust/mediawiki)"

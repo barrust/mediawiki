@@ -197,6 +197,18 @@ class TestPageProperties(VCRTestCase):
     def test_html(self):
         self.assertIn("mw-parser-output", self.page.html)
 
+    def test_html_uses_action_parse(self):
+        """the HTML comes from action=parse; the rvparse option of prop=revisions is deprecated"""
+        page = site().page(BPP)
+        with mock.patch.object(MediaWiki, "wiki_request", autospec=True, side_effect=MediaWiki.wiki_request) as request:
+            html = page.html
+        params = [call.args[1] for call in request.call_args_list]
+        self.assertEqual([p.get("action") for p in params], ["parse"])
+        self.assertFalse(any("rvparse" in p for p in params))
+        self.assertNotIn("warnings", request.side_effect(page.mediawiki, dict(params[0])))
+        self.assertIn("mw-parser-output", html)
+        self.assertNotIn("NewPP limit report", html)
+
     def test_wikitext(self):
         self.assertIn("{{", self.page.wikitext)
         self.assertIn("[[", self.page.wikitext)

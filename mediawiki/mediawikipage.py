@@ -305,18 +305,25 @@ class MediaWikiPage:
             This can be slow for very large pages
         """
         if self._html is False:
-            self._html = ""
-            query_params = {
-                "prop": "revisions",
-                "rvprop": "content",
-                "rvlimit": 1,
-                "rvparse": "",
-                "titles": self.title,
-            }
-            request = self.mediawiki.wiki_request(query_params)
-            page = request["query"]["pages"][self.pageid]
-            self._html = page["revisions"][0]["*"]
+            self._html = self._parsed_html(self.pageid)
         return self._html  # type: ignore
+
+    def _parsed_html(self, pageid: int | str) -> str:
+        """Return the parsed HTML of the page's current revision.
+
+        Uses `action=parse` (the `rvparse` option of `prop=revisions` is deprecated); the limit report, an HTML comment
+        with parser statistics, is left out so the HTML matches what `rvparse` returned.
+        """
+        query_params = {
+            "action": "parse",
+            "pageid": pageid,
+            "prop": "text",
+            "formatversion": 2,
+            "disablelimitreport": 1,
+        }
+        request = self.mediawiki.wiki_request(query_params)
+        self.mediawiki._check_error_response(request, getattr(self, "title", str(pageid)))
+        return request["parse"]["text"]
 
     @property
     def wikitext(self) -> str:
@@ -742,15 +749,7 @@ class MediaWikiPage:
 
     def _raise_disambiguation_error(self, page: dict, pageid: int):
         """Parse and throw a disambiguation error."""
-        query_params = {
-            "prop": "revisions",
-            "rvprop": "content",
-            "rvparse": "",
-            "rvlimit": 1,
-        }
-        query_params.update(self.__title_query_param())
-        request = self.mediawiki.wiki_request(query_params)
-        html = request["query"]["pages"][pageid]["revisions"][0]["*"]
+        html = self._parsed_html(pageid)
 
         lis = BeautifulSoup(html, "html.parser").find_all("li")
         filtered_lis = [li for li in lis if "tocsection" not in "".join(li.get("class", []))]

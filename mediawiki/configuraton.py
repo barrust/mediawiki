@@ -13,6 +13,9 @@ HTTPAuthenticator = tuple[str, str] | Callable[[Any], Any]
 # Sentinel so that an explicit `timeout=None` (no timeout) can be told apart from "not provided"
 _UNSET: Any = object()
 
+# settings that are never shown in full by repr()
+_SECRET_SETTINGS = ("password", "http_auth")
+
 
 @dataclass
 class Configuration:
@@ -98,14 +101,21 @@ class Configuration:
             self.http_auth = http_auth
 
     def __repr__(self):
-        """Return the settings, without the internal state."""
+        """Return the settings, without the internal state; credentials are masked."""
         keys = [
             x.replace("_", "", 1)
             for x in sorted(asdict(self).keys())
             if x not in ["_rate_limit_last_call", "_clear_memoized", "_reset_session"]
         ]
-        full = [f"{x}={self.__getattribute__(x)}" for x in keys]
+        full = [f"{x}={self._repr_value(x)}" for x in keys]
         return f"Configuration({', '.join(full)})"
+
+    def _repr_value(self, key: str) -> Any:
+        """Return a setting for display, masking credentials so they don't end up in logs."""
+        value = self.__getattribute__(key)
+        if key in _SECRET_SETTINGS and value is not None:
+            return "***"
+        return value
 
     @property
     def lang(self) -> str:

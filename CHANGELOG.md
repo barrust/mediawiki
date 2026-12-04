@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Security: the configuration's `repr()` masks `password` and `http_auth` instead of printing them
 * **Require Python 3.10 or newer**; tested on 3.10 - 3.15
 * Use [ruff](https://docs.astral.sh/ruff/) for linting and formatting instead of black and flake8; type hints use the Python 3.10 syntax (`list[str]`, `str | None`) and docstrings are checked against the Google style
 * Fix use with non-Wikimedia sites

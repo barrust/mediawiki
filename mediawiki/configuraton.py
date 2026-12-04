@@ -14,6 +14,9 @@ HTTPAuthenticator = tuple[str, str] | Callable[[Any], Any]
 # Sentinel so that an explicit `timeout=None` (no timeout) can be told apart from "not provided"
 _UNSET: Any = object()
 
+# entries kept per cached method; None means no limit
+DEFAULT_CACHE_SIZE: int = 1000
+
 # settings that are never shown in full by repr()
 _SECRET_SETTINGS = ("password", "http_auth")
 
@@ -53,6 +56,7 @@ class Configuration:
     _password: str | None = field(default=None, init=False, repr=False)
     _refresh_interval: int | None = field(default=None, init=False, repr=False)
     _use_cache: bool = field(default=True, init=False, repr=False)
+    _cache_size: int | None = field(default=DEFAULT_CACHE_SIZE, init=False, repr=False)
     _http_auth: HTTPAuthenticator | None = field(default=None, init=False, repr=False)
 
     #  not in repr
@@ -75,6 +79,7 @@ class Configuration:
         password: str | None = None,
         refresh_interval: int | None = None,
         use_cache: bool = True,
+        cache_size: int | None = _UNSET,
         http_auth: HTTPAuthenticator | None = None,
     ):
         if api_url:
@@ -112,6 +117,9 @@ class Configuration:
 
         if use_cache:
             self.use_cache = use_cache
+
+        if cache_size is not _UNSET:
+            self.cache_size = cache_size
 
         if timeout is not _UNSET:
             self.timeout = timeout
@@ -306,6 +314,23 @@ class Configuration:
     def use_cache(self, use_cache: bool):
         """Toggle using the cache or not."""
         self._use_cache = bool(use_cache)
+
+    @property
+    def cache_size(self) -> int | None:
+        """int | None: Maximum number of cached results kept per method; None for no limit.
+
+        Note:
+            When the limit is reached, the least recently used result is dropped.
+        """
+        return self._cache_size
+
+    @cache_size.setter
+    def cache_size(self, cache_size: int | None):
+        """Set the maximum number of cached results per method; None for no limit."""
+        is_count = isinstance(cache_size, int) and not isinstance(cache_size, bool)
+        if cache_size is not None and not (is_count and cache_size > 0):
+            raise ValueError(f"cache_size must be a positive integer or None, not {cache_size!r}")
+        self._cache_size = cache_size
 
     @property
     def timeout(self) -> float | None:

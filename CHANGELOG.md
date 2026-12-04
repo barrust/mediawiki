@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Add `cache_size` (default 1000): the most cached results kept per method, dropping the least recently used; `None` for no limit. Previously the cache grew without bound
 * Cached results are keyed on the arguments matched to the method's parameters: `search("x", 5)` and `search("x", results=5)` now share one cache entry, and arguments that only look alike as text (`5` and `"5"`) no longer share one
 * `available_languages` reads the wiki's language editions from its interwiki map: one request instead of one site per supported language (~575 on Wikipedia), and it works for any MediaWiki site rather than always checking Wikipedia
 * `html` and disambiguation details use `action=parse`; the `rvparse` option they used is deprecated in MediaWiki (the HTML is unchanged)

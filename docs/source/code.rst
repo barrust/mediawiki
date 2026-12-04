@@ -15,7 +15,7 @@ MediaWiki
 .. autoclass:: mediawiki.MediaWiki
     :members: version, api_version, extensions, rate_limit,
               rate_limit_min_wait, timeout, language, user_agent, api_url,
-              memoized, clear_memoized, refresh_interval, set_api_url,
+              memoized, clear_memoized, refresh_interval, cache_size, set_api_url,
               supported_languages, random, categorytree, page, wiki_request
 
     .. automethod:: mediawiki.MediaWiki.login(username, password)

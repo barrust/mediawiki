@@ -13,7 +13,7 @@ from typing import Any
 import requests
 import requests.exceptions as rex
 
-from mediawiki.configuraton import VERSION, Configuration, HTTPAuthenticator, validate_lang
+from mediawiki.configuraton import DEFAULT_CACHE_SIZE, VERSION, Configuration, HTTPAuthenticator, validate_lang
 from mediawiki.exceptions import (
     HTTPTimeoutError,
     MediaWikiAPIURLError,
@@ -26,7 +26,7 @@ from mediawiki.exceptions import (
     PageError,
 )
 from mediawiki.mediawikipage import MediaWikiPage
-from mediawiki.utilities import memoize
+from mediawiki.utilities import memoize, trim_cache
 
 
 class MediaWiki:
@@ -47,6 +47,8 @@ class MediaWiki:
         proxies (str): A dictionary of specific proxies to use in the Requests libary
         verify_ssl (bool|str): Verify SSL Certificates to be passed directly into the Requests library
         http_auth (tuple|callable): HTTP authenticator to be passed directly into the Requests library
+        cache_size (int|None): Maximum number of cached results kept per method (least recently used are dropped \
+            first); None for no limit
     """
 
     __slots__ = [
@@ -77,6 +79,7 @@ class MediaWiki:
         proxies: dict | None = None,
         verify_ssl: bool | str = True,
         http_auth: HTTPAuthenticator | None = None,
+        cache_size: int | None = DEFAULT_CACHE_SIZE,
     ):
         """Set up the session and read the site information; log in if credentials are given."""
         self._version = VERSION
@@ -95,6 +98,7 @@ class MediaWiki:
             password=password,
             refresh_interval=None,
             use_cache=True,
+            cache_size=cache_size,
             http_auth=http_auth,
         )
 
@@ -197,6 +201,23 @@ class MediaWiki:
     def use_cache(self, use_cache: bool):
         """Toggle using the cache or not."""
         self._config.use_cache = use_cache
+
+    @property
+    def cache_size(self) -> int | None:
+        """int | None: Maximum number of cached results kept per method; None for no limit.
+
+        Note:
+            When the limit is reached, the least recently used result is dropped; lowering the limit trims the
+            cache right away.
+        """
+        return self._config.cache_size
+
+    @cache_size.setter
+    def cache_size(self, cache_size: int | None):
+        """Set the maximum number of cached results per method; None for no limit."""
+        self._config.cache_size = cache_size
+        for cache in self._cache.values():
+            trim_cache(cache, cache_size)
 
     @property
     def rate_limit_min_wait(self) -> timedelta:

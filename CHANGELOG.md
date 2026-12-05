@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Type hints are checked with [ty](https://docs.astral.sh/ty/) in CI, and the remaining type errors are fixed (the package ships `py.typed`)
 * **Breaking:** settings moved to a public `Configuration`, available as `MediaWiki.config`
   * `MediaWiki(url, lang, *, config=None, username=None, password=None, **settings)`: every argument after `url` and `lang` is keyword-only, and `settings` are `Configuration` fields
   * Changes to `wiki.config` apply to the next request; invalid values raise `ValueError` instead of falling back to a default, and misspelled settings raise

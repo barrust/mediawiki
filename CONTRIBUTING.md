@@ -156,6 +156,14 @@ ruff format .
 
 `ruff check --fix .` fixes most lint findings automatically.
 
+The library's type hints are checked with [ty](https://docs.astral.sh/ty/) (configured in `pyproject.toml`);
+CI fails on any error or warning. To run it locally:
+
+```
+pip install ty requests beautifulsoup4 types-requests
+ty check --error-on-warning
+```
+
 Docstrings in the library follow the
 [Google style](https://google.github.io/styleguide/pyguide.html#38-comments-and-docstrings)
 (`Args:`, `Returns:`, `Raises:`, `Note:` sections), which ruff checks. Property

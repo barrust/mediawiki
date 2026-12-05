@@ -6,7 +6,6 @@ import io
 import sys
 import time
 import unittest
-from datetime import timedelta
 from unittest import mock
 
 import requests
@@ -220,7 +219,7 @@ class TestMemoize(unittest.TestCase):
                 return query
 
         site = Site()
-        site.config.refresh_interval = 2
+        site.config.cache_ttl = 2
         with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
             site.lookup("x")
         site.failing = True
@@ -228,8 +227,8 @@ class TestMemoize(unittest.TestCase):
             site.lookup("x")
         self.assertEqual(list(site.memoized["lookup"].values()), [(1000.0, "x")])
 
-    def test_refresh_interval(self):
-        self.site.config.refresh_interval = 2
+    def test_cache_ttl(self):
+        self.site.config.cache_ttl = 2
         with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
             self.site.search("x")
         with mock.patch("mediawiki.utilities.time.time", return_value=1001.0):
@@ -241,12 +240,12 @@ class TestMemoize(unittest.TestCase):
 
 
 class TestZeroRateLimitWait(unittest.TestCase):
-    """MediaWiki(rate_limit_wait=timedelta(0)) means no wait between requests"""
+    """MediaWiki(rate_limit=0) means no wait between requests"""
 
     def test_zero_wait_is_kept_and_never_sleeps(self):
         with mock.patch.object(MediaWiki, "_get_site_info"):
-            wiki = MediaWiki(rate_limit=True, rate_limit_wait=timedelta(0))
-        self.assertEqual(wiki.config.rate_limit_wait, timedelta(0))
+            wiki = MediaWiki(rate_limit=0)
+        self.assertEqual(wiki.config.rate_limit, 0.0)
         with (
             mock.patch.object(MediaWiki, "_get_response", return_value={"query": {}}),
             mock.patch("mediawiki.mediawiki.time.sleep") as sleep,
@@ -254,6 +253,35 @@ class TestZeroRateLimitWait(unittest.TestCase):
             for _ in range(3):
                 wiki.wiki_request({"meta": "siteinfo"})
         sleep.assert_not_called()
+
+
+class TestRateLimitWait(unittest.TestCase):
+    """rate_limit is the minimum number of seconds between requests"""
+
+    def test_waits_the_remaining_time(self):
+        with mock.patch.object(MediaWiki, "_get_site_info"):
+            wiki = MediaWiki(rate_limit=1)
+        with (
+            mock.patch.object(MediaWiki, "_get_response", return_value={"query": {}}),
+            mock.patch("mediawiki.mediawiki.time.monotonic", side_effect=[100.0, 100.25, 101.0]),
+            mock.patch("mediawiki.mediawiki.time.sleep") as sleep,
+        ):
+            wiki.wiki_request({"meta": "siteinfo"})  # first request: nothing to wait for
+            wiki.wiki_request({"meta": "siteinfo"})  # 0.25 s later
+        sleep.assert_called_once_with(0.75)
+
+    def test_no_limit_never_sleeps(self):
+        with mock.patch.object(MediaWiki, "_get_site_info"):
+            wiki = MediaWiki()
+        self.assertIsNone(wiki.config.rate_limit)
+        with (
+            mock.patch.object(MediaWiki, "_get_response", return_value={"query": {}}),
+            mock.patch("mediawiki.mediawiki.time.sleep") as sleep,
+        ):
+            for _ in range(3):
+                wiki.wiki_request({"meta": "siteinfo"})
+        sleep.assert_not_called()
+        self.assertIsNone(wiki._rate_limit_last_call)
 
 
 class TestCacheSizeSetting(unittest.TestCase):

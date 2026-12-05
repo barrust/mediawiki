@@ -83,9 +83,8 @@ or build a `Configuration` once and reuse it for several sites:
 
 .. code: python
 
->>> from datetime import timedelta
 >>> from mediawiki import Configuration, MediaWiki
->>> settings = Configuration(user_agent='my-app/1.0', rate_limit=True, rate_limit_wait=timedelta(seconds=1))
+>>> settings = Configuration(user_agent='my-app/1.0', rate_limit=1)  # at least 1 second between requests
 >>> wikipedia = MediaWiki(config=settings)
 >>> arch = MediaWiki('https://wiki.archlinux.org/api.php', config=settings, timeout=30)
 >>>

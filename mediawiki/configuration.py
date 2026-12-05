@@ -3,7 +3,6 @@
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, fields
-from datetime import timedelta
 from typing import Any
 
 URL: str = "https://github.com/barrust/mediawiki"
@@ -45,12 +44,18 @@ def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _check_timeout(value: Any) -> float | None:
-    if value is None:
-        return None
-    if not _is_number(value) or value <= 0:
-        raise _invalid("timeout", "a positive number of seconds or None", value)
-    return float(value)
+def _check_seconds(name: str, *, allow_zero: bool = False) -> Callable[[Any], float | None]:
+    """Validator for a duration in seconds (int or float); None means "not set"."""
+    expected = "a number of seconds (0 or more) or None" if allow_zero else "a positive number of seconds or None"
+
+    def check(value: Any) -> float | None:
+        if value is None:
+            return None
+        if not _is_number(value) or value < 0 or (value == 0 and not allow_zero):
+            raise _invalid(name, expected, value)
+        return float(value)
+
+    return check
 
 
 def _check_bool(name: str) -> Callable[[Any], bool]:
@@ -60,12 +65,6 @@ def _check_bool(name: str) -> Callable[[Any], bool]:
         return value
 
     return check
-
-
-def _check_rate_limit_wait(value: Any) -> timedelta:
-    if not isinstance(value, timedelta) or value < timedelta(0):
-        raise _invalid("rate_limit_wait", "a timedelta of zero or more", value)
-    return value
 
 
 def _check_category_prefix(value: Any) -> str:
@@ -111,16 +110,15 @@ def _check_positive_int_or_none(name: str) -> Callable[[Any], int | None]:
 
 
 _VALIDATORS: dict[str, Callable[[Any], Any]] = {
-    "timeout": _check_timeout,
-    "rate_limit": _check_bool("rate_limit"),
-    "rate_limit_wait": _check_rate_limit_wait,
+    "timeout": _check_seconds("timeout"),
+    "rate_limit": _check_seconds("rate_limit", allow_zero=True),
     "category_prefix": _check_category_prefix,
     "user_agent": _check_user_agent,
     "proxies": _check_proxies,
     "verify_ssl": _check_verify_ssl,
     "http_auth": _check_http_auth,
     "use_cache": _check_bool("use_cache"),
-    "refresh_interval": _check_positive_int_or_none("refresh_interval"),
+    "cache_ttl": _check_seconds("cache_ttl"),
     "cache_size": _check_positive_int_or_none("cache_size"),
 }
 
@@ -134,15 +132,14 @@ class Configuration:
 
     Args:
         timeout (float|None): Seconds to wait for a response; None for no timeout
-        rate_limit (bool): Wait at least `rate_limit_wait` between requests
-        rate_limit_wait (timedelta): Minimum time between requests when rate limiting
+        rate_limit (float|None): Minimum seconds between requests; None (or 0) for no limit
         category_prefix (str): The site's category namespace name, e.g. "Category" or "Kategorie"
         user_agent (str): User-Agent header; set one that identifies your application
         proxies (dict|None): Proxies passed to the requests library
         verify_ssl (bool|str): Verify TLS certificates, or the path to a CA bundle
         http_auth (tuple|callable|None): HTTP authentication passed to the requests library
         use_cache (bool): Cache the results of search, summary and similar methods
-        refresh_interval (int|None): Seconds after which a cached result is fetched again; None to keep it
+        cache_ttl (float|None): Seconds a cached result stays valid before it's fetched again; None to keep it
         cache_size (int|None): Most cached results kept per method (least recently used dropped first); None for
             no limit
     Raises:
@@ -150,15 +147,14 @@ class Configuration:
     """
 
     timeout: float | None = 15.0
-    rate_limit: bool = False
-    rate_limit_wait: timedelta = timedelta(milliseconds=50)
+    rate_limit: float | None = None
     category_prefix: str = "Category"
     user_agent: str = DEFAULT_USER_AGENT
     proxies: dict | None = None
     verify_ssl: bool | str = True
     http_auth: HTTPAuthenticator | None = None
     use_cache: bool = True
-    refresh_interval: int | None = None
+    cache_ttl: float | None = None
     cache_size: int | None = DEFAULT_CACHE_SIZE
 
     def __setattr__(self, name: str, value: Any) -> None:

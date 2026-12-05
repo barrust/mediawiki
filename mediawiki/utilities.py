@@ -16,7 +16,7 @@ def memoize(func: Callable) -> Callable:
 
     Note:
         This assumes that the class of the memoized methods has a `memoized` dict and a `config` with
-        `use_cache`, `refresh_interval` and `cache_size` settings.
+        `use_cache`, `cache_ttl` and `cache_size` settings.
     """
     signature = inspect.signature(func)
     name = getattr(func, "__name__", repr(func))  # the cache's key for this method
@@ -40,9 +40,9 @@ def memoize(func: Callable) -> Callable:
             return func(*args, **kwargs)  # an argument can't be part of a key; don't cache this call
 
         cache = obj.memoized.setdefault(name, {})
-        refresh = obj.config.refresh_interval
+        ttl = obj.config.cache_ttl
         entry = cache.get(key)
-        if entry is None or (refresh is not None and time.time() - entry[0] > refresh):
+        if entry is None or (ttl is not None and time.time() - entry[0] > ttl):
             entry = (time.time(), func(*args, **kwargs))  # if this raises, the cache is left as it was
         cache.pop(key, None)
         cache[key] = entry  # (re-)inserting marks it as the most recently used

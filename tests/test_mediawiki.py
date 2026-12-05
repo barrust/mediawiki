@@ -55,9 +55,9 @@ class TestSiteInfo(VCRTestCase):
 
     def test_repr_config(self):
         expected = (
-            "Configuration(timeout=15.0, rate_limit=False, rate_limit_wait=datetime.timedelta(microseconds=50000), "
+            "Configuration(timeout=15.0, rate_limit=None, "
             f"category_prefix='Category', user_agent='{USER_AGENT}', proxies=None, verify_ssl=True, "
-            "http_auth=None, use_cache=True, refresh_interval=None, cache_size=1000)"
+            "http_auth=None, use_cache=True, cache_ttl=None, cache_size=1000)"
         )
         self.assertEqual(repr(site().config), expected)
 
@@ -92,12 +92,12 @@ class TestSettings(VCRTestCase):
         return get.call_args.kwargs
 
     def test_settings_as_arguments(self):
-        wiki = site(timeout=3, verify_ssl=False, category_prefix="Catégorie", use_cache=False, refresh_interval=10)
+        wiki = site(timeout=3, verify_ssl=False, category_prefix="Catégorie", use_cache=False, cache_ttl=10)
         self.assertEqual(wiki.config.timeout, 3.0)
         self.assertIs(wiki.config.verify_ssl, False)
         self.assertEqual(wiki.config.category_prefix, "Catégorie")
         self.assertIs(wiki.config.use_cache, False)
-        self.assertEqual(wiki.config.refresh_interval, 10)
+        self.assertEqual(wiki.config.cache_ttl, 10.0)
 
     def test_config_object_is_copied(self):
         config = Configuration(timeout=3, cache_size=50)
@@ -179,18 +179,18 @@ class TestSettings(VCRTestCase):
     def test_rate_limit_toggle_keeps_cache(self):
         wiki = site()
         wiki.search("chess")
-        wiki.config.rate_limit = True
+        wiki.config.rate_limit = 0.5
         self.assertIn("search", wiki.memoized)  # rate limiting doesn't change results, so the cache stays
 
     def test_rate_limit_last_call(self):
-        wiki = site(rate_limit=True)
+        wiki = site(rate_limit=0.05)
         last_call = wiki._rate_limit_last_call
         self.assertIsNotNone(last_call)  # site info was requested
-        wiki.config.rate_limit_wait = timedelta(milliseconds=150)
+        wiki.config.rate_limit = 0.15
         self.assertIs(wiki._rate_limit_last_call, last_call)  # the wait applies from the actual last request
 
     def test_rate_limit_waits(self):
-        wiki = site(rate_limit=True, rate_limit_wait=timedelta(milliseconds=200))
+        wiki = site(rate_limit=0.2)
         start = time.monotonic()
         wiki.search("chess")
         wiki.opensearch("new york")
@@ -254,22 +254,24 @@ class TestCache(VCRTestCase):
         wiki.search("chess")
         self.assertEqual(wiki.memoized, {})
 
-    def test_refresh_interval_values(self):
+    def test_cache_ttl_values(self):
         wiki = site()
-        self.assertIsNone(wiki.config.refresh_interval)
-        wiki.config.refresh_interval = 5
-        self.assertEqual(wiki.config.refresh_interval, 5)
-        for bad in (-5, 0, "something"):
+        self.assertIsNone(wiki.config.cache_ttl)
+        wiki.config.cache_ttl = 5
+        self.assertEqual(wiki.config.cache_ttl, 5.0)
+        wiki.config.cache_ttl = 0.5
+        self.assertEqual(wiki.config.cache_ttl, 0.5)
+        for bad in (-5, 0, "something", True):
             with self.assertRaises(ValueError, msg=repr(bad)):
-                wiki.config.refresh_interval = bad
-        self.assertEqual(wiki.config.refresh_interval, 5)
+                wiki.config.cache_ttl = bad
+        self.assertEqual(wiki.config.cache_ttl, 0.5)
 
     def _cached_time(self, wiki):
         (entry,) = wiki.memoized["search"].values()
         return entry[0]
 
     def test_refresh_not_yet_due(self):
-        wiki = site(refresh_interval=2)
+        wiki = site(cache_ttl=2)
         with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
             wiki.search("chess")
         with mock.patch("mediawiki.utilities.time.time", return_value=1001.0):
@@ -278,7 +280,7 @@ class TestCache(VCRTestCase):
 
     def test_refresh_due(self):
         wiki = site()
-        wiki.config.refresh_interval = 2
+        wiki.config.cache_ttl = 2
         with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
             wiki.search("chess")
         with mock.patch("mediawiki.utilities.time.time", return_value=1005.0):
@@ -476,8 +478,8 @@ class TestConfiguration(unittest.TestCase):
         self.assertEqual(config.timeout, 15.0)
         self.assertIs(config.verify_ssl, True)
         self.assertTrue(config.use_cache)
-        self.assertFalse(config.rate_limit)
-        self.assertEqual(config.rate_limit_wait, timedelta(milliseconds=50))
+        self.assertIsNone(config.rate_limit)
+        self.assertIsNone(config.cache_ttl)
         self.assertEqual(config.category_prefix, "Category")
         self.assertEqual(config.cache_size, 1000)
 
@@ -495,20 +497,19 @@ class TestConfiguration(unittest.TestCase):
         self.assertIs(Configuration(verify_ssl=False).verify_ssl, False)
         self.assertIsNone(Configuration(timeout=None).timeout)
         self.assertIs(Configuration(use_cache=False).use_cache, False)
-        self.assertEqual(Configuration(rate_limit_wait=timedelta(0)).rate_limit_wait, timedelta(0))
+        self.assertEqual(Configuration(rate_limit=0).rate_limit, 0.0)
 
     def test_invalid_values_raise(self):
         bad_values = {
             "timeout": ["x", 0, -1, True],
-            "rate_limit": [1, "yes", None],
-            "rate_limit_wait": [5, -timedelta(seconds=1)],
+            "rate_limit": [-1, "0.5", True, timedelta(seconds=1)],
             "category_prefix": ["", ":", None],
             "user_agent": ["", " ", None],
             "proxies": ["http://proxy", ["x"]],
             "verify_ssl": [None, "", 0],
             "http_auth": ["user:pass", ("only-one",), (1, 2)],
             "use_cache": [1, "no", None],
-            "refresh_interval": [0, -5, "10", True],
+            "cache_ttl": [0, -5, "10", True, timedelta(minutes=1)],
         }
         for name, values in bad_values.items():
             for value in values:
@@ -519,6 +520,8 @@ class TestConfiguration(unittest.TestCase):
                     setattr(config, name, value)
 
     def test_normalized_values(self):
+        self.assertEqual(Configuration(rate_limit=1).rate_limit, 1.0)
+        self.assertEqual(Configuration(cache_ttl=60).cache_ttl, 60.0)
         self.assertEqual(Configuration(category_prefix="Kategorie:").category_prefix, "Kategorie")
         self.assertEqual(Configuration(http_auth=["user", "pass"]).http_auth, ("user", "pass"))
         self.assertEqual(Configuration(timeout=3).timeout, 3.0)
@@ -527,6 +530,9 @@ class TestConfiguration(unittest.TestCase):
     def test_unknown_setting(self):
         with self.assertRaises(TypeError):
             Configuration(timout=3)
+        for old_name in ("rate_limit_wait", "refresh_interval"):  # renamed in 0.8
+            with self.assertRaises(TypeError, msg=old_name):
+                Configuration(**{old_name: 1})
         config = Configuration()
         with self.assertRaises(AttributeError):
             config.timout = 3

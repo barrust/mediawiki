@@ -6,7 +6,6 @@
 import re
 import time
 from dataclasses import replace
-from datetime import datetime
 from decimal import Decimal, DecimalException
 from json import JSONDecodeError
 from typing import Any
@@ -14,7 +13,7 @@ from typing import Any
 import requests
 import requests.exceptions as rex
 
-from mediawiki.configuraton import VERSION, Configuration, validate_lang
+from mediawiki.configuration import VERSION, Configuration, validate_lang
 from mediawiki.exceptions import (
     HTTPTimeoutError,
     MediaWikiAPIURLError,
@@ -93,7 +92,7 @@ class MediaWiki:
         self._base_url = None
         self.__supported_languages: dict[str, str] | None = None
         self.__available_languages: dict[str, bool] | None = None
-        self._rate_limit_last_call: datetime | None = None
+        self._rate_limit_last_call: float | None = None  # time.monotonic() of the last request
 
         # for memoized results
         self._cache: dict = {}
@@ -725,16 +724,17 @@ class MediaWiki:
         if "action" not in params:
             params["action"] = "query"
 
-        wait = self.config.rate_limit_wait
+        min_interval = self.config.rate_limit  # seconds between requests; None or 0 means no limit
         last_call = self._rate_limit_last_call
-        if self.config.rate_limit and last_call and last_call + wait > datetime.now():
-            # call time to quick for rate limited api requests, wait
-            time.sleep(((last_call + wait) - datetime.now()).total_seconds())
+        if min_interval and last_call is not None:
+            remaining = min_interval - (time.monotonic() - last_call)
+            if remaining > 0:
+                time.sleep(remaining)
 
         req = self._get_response(params)
 
-        if self.config.rate_limit:
-            self._rate_limit_last_call = datetime.now()
+        if min_interval:
+            self._rate_limit_last_call = time.monotonic()
 
         return req
 

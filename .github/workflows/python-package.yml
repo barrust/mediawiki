@@ -69,3 +69,13 @@ jobs:
       with:
         version: "0.17.6"
         args: "format --check --diff"
+    - name: Set up Python for type checking
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.x'
+    - name: Type check with ty
+      run: |
+        python -m pip install --upgrade pip
+        # the library's dependencies are installed so their types resolve
+        python -m pip install "ty==1.2.0" requests beautifulsoup4 types-requests
+        ty check --python "$(which python)" --error-on-warning --output-format github

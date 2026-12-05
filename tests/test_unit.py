@@ -22,7 +22,7 @@ from mediawiki import (
     PageError,
     RedirectError,
 )
-from mediawiki.configuraton import DEFAULT_USER_AGENT, Configuration, validate_lang
+from mediawiki.configuration import DEFAULT_USER_AGENT, Configuration, validate_lang
 from mediawiki.exceptions import MediaWikiForbidden
 from mediawiki.mediawikipage import MediaWikiPage, _absolute_src, html_to_text
 from mediawiki.utilities import is_relative_url, memoize, str_or_unicode

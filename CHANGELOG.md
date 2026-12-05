@@ -19,6 +19,7 @@
     | `MediaWiki(cat_prefix=...)` | `MediaWiki(category_prefix=...)` |
     | `wiki.language = "fr"` | `wiki.set_api_url(lang="fr")` (`language` is read-only) |
     | `MediaWiki(url, "en", 15.0)` (positional settings) | `MediaWiki(url, "en", timeout=15.0)` |
+    | `from mediawiki.configuraton import ...` (misspelled module) | `from mediawiki import Configuration`, or `mediawiki.configuration` |
 * `use_cache=False` in the configuration is no longer ignored in favor of the default
 * Add `cache_size` (default 1000): the most cached results kept per method, dropping the least recently used; `None` for no limit. Previously the cache grew without bound
 * Cached results are keyed on the arguments matched to the method's parameters: `search("x", 5)` and `search("x", results=5)` now share one cache entry, and arguments that only look alike as text (`5` and `"5"`) no longer share one

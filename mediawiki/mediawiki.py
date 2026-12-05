@@ -13,7 +13,7 @@ from typing import Any
 import requests
 import requests.exceptions as rex
 
-from mediawiki.configuraton import VERSION, Configuration, validate_lang
+from mediawiki.configuration import VERSION, Configuration, validate_lang
 from mediawiki.exceptions import (
     HTTPTimeoutError,
     MediaWikiAPIURLError,

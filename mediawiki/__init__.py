@@ -1,6 +1,6 @@
 """mediawiki module initialization."""
 
-from mediawiki.configuraton import URL, VERSION, Configuration
+from mediawiki.configuration import URL, VERSION, Configuration
 from mediawiki.exceptions import (
     DisambiguationError,
     HTTPTimeoutError,

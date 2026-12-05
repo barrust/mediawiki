@@ -5,7 +5,8 @@
 
 import re
 import time
-from datetime import datetime, timedelta
+from dataclasses import replace
+from datetime import datetime
 from decimal import Decimal, DecimalException
 from json import JSONDecodeError
 from typing import Any
@@ -13,7 +14,7 @@ from typing import Any
 import requests
 import requests.exceptions as rex
 
-from mediawiki.configuraton import DEFAULT_CACHE_SIZE, VERSION, Configuration, HTTPAuthenticator, validate_lang
+from mediawiki.configuraton import VERSION, Configuration, validate_lang
 from mediawiki.exceptions import (
     HTTPTimeoutError,
     MediaWikiAPIURLError,
@@ -26,34 +27,34 @@ from mediawiki.exceptions import (
     PageError,
 )
 from mediawiki.mediawikipage import MediaWikiPage
-from mediawiki.utilities import memoize, trim_cache
+from mediawiki.utilities import memoize
 
 
 class MediaWiki:
     """MediaWiki API Wrapper Instance.
 
     Args:
-        url (str): API URL of the MediaWiki site; defaults to Wikipedia
-        lang (str): Language of the MediaWiki site; used to help change API URL
-        timeout (float): HTTP timeout setting; None means no timeout
-        rate_limit (bool): Use rate limiting to limit calls to the site
-        rate_limit_wait (timedelta): Amount of time to wait between requests
-        cat_prefix (str): The prefix for categories used by the mediawiki site; defaults to Category (en)
-        user_agent (str): The user agent string to use when making requests; defaults to a library version \
-            but per the MediaWiki API documentation it recommends setting a unique one and not using the library's \
-            default user-agent string
-        username (str): The username to use to log into the MediaWiki
-        password (str): The password to use to log into the MediaWiki
-        proxies (str): A dictionary of specific proxies to use in the Requests libary
-        verify_ssl (bool|str): Verify SSL Certificates to be passed directly into the Requests library
-        http_auth (tuple|callable): HTTP authenticator to be passed directly into the Requests library
-        cache_size (int|None): Maximum number of cached results kept per method (least recently used are dropped \
-            first); None for no limit
+        url (str): API URL of the MediaWiki site; defaults to Wikipedia. `{lang}` is replaced by `lang`
+        lang (str): Language code of the site, e.g. "en" or "zh-min-nan"
+        config (Configuration|None): Settings for this site; copied, so the object passed in isn't changed
+        username (str|None): The username to log in with (use a bot password; see :py:func:`login`)
+        password (str|None): The password to log in with
+        **settings: Any :py:class:`mediawiki.Configuration` setting, e.g. `timeout=5`; applied on top of `config`
+    Raises:
+        :py:func:`mediawiki.exceptions.MediaWikiAPIURLError`: if the site can't be reached or isn't a MediaWiki API
+        :py:func:`mediawiki.exceptions.MediaWikiLoginError`: if logging in fails
+        ValueError: if `lang` or a setting is invalid
+        TypeError: if a setting name isn't a :py:class:`mediawiki.Configuration` setting
+    Note:
+        Change settings through :py:attr:`config` (e.g. `wiki.config.timeout = 30`); changes apply to the next
+        request. To switch to another site or language, use :py:func:`set_api_url`.
     """
 
     __slots__ = [
         "_version",
-        "_config",
+        "config",
+        "_api_url",
+        "_lang",
         "_session",
         "_extensions",
         "_api_version",
@@ -62,6 +63,7 @@ class MediaWiki:
         "__supported_languages",
         "__available_languages",
         "_is_logged_in",
+        "_rate_limit_last_call",
         "_cache",
     ]
 
@@ -69,38 +71,17 @@ class MediaWiki:
         self,
         url: str = "https://{lang}.wikipedia.org/w/api.php",
         lang: str = "en",
-        timeout: float = 15.0,
-        rate_limit: bool = False,
-        rate_limit_wait: timedelta = timedelta(milliseconds=50),
-        cat_prefix: str = "Category",
-        user_agent: str | None = None,
+        *,
+        config: Configuration | None = None,
         username: str | None = None,
         password: str | None = None,
-        proxies: dict | None = None,
-        verify_ssl: bool | str = True,
-        http_auth: HTTPAuthenticator | None = None,
-        cache_size: int | None = DEFAULT_CACHE_SIZE,
+        **settings: Any,
     ):
         """Set up the session and read the site information; log in if credentials are given."""
         self._version = VERSION
-        lang = validate_lang(lang)  # it becomes part of the URL's host name
-        self._config = Configuration(
-            lang=lang,
-            api_url=url.format(lang=lang),
-            category_prefix=cat_prefix,
-            timeout=timeout,
-            user_agent=user_agent,
-            proxies=proxies,
-            verify_ssl=verify_ssl,
-            rate_limit=rate_limit,
-            rate_limit_wait=rate_limit_wait,
-            username=username,
-            password=password,
-            refresh_interval=None,
-            use_cache=True,
-            cache_size=cache_size,
-            http_auth=http_auth,
-        )
+        self.config: Configuration = replace(config, **settings) if config is not None else Configuration(**settings)
+        self._lang = validate_lang(lang)  # it becomes part of the URL's host name
+        self._api_url = url.format(lang=self._lang)
 
         # requests library parameters
         self._session: requests.Session = requests.Session()
@@ -112,6 +93,7 @@ class MediaWiki:
         self._base_url = None
         self.__supported_languages: dict[str, str] | None = None
         self.__available_languages: dict[str, bool] | None = None
+        self._rate_limit_last_call: datetime | None = None
 
         # for memoized results
         self._cache: dict = {}
@@ -121,14 +103,14 @@ class MediaWiki:
         # for login information
         self._is_logged_in = False
         try:
-            if self._config.username is not None and self._config.password is not None:
-                self.login(self._config.username, self._config.password)
+            if username is not None and password is not None:
+                self.login(username, password)
             self._get_site_info()
         except MediaWikiLoginError:
             raise
         except (rex.RequestException, MediaWikiException) as exc:
             # unreachable host, network failure or not a MediaWiki API; the original error is kept as the cause
-            raise MediaWikiAPIURLError(self._config.api_url) from exc
+            raise MediaWikiAPIURLError(self._api_url) from exc
 
     # non-settable properties
     @property
@@ -167,156 +149,23 @@ class MediaWiki:
         """
         return self._extensions if self._extensions else []
 
-    # settable properties
-    @property
-    def rate_limit(self) -> bool:
-        """bool: Turn on or off Rate Limiting."""
-        return self._config.rate_limit
-
-    @rate_limit.setter
-    def rate_limit(self, rate_limit: bool):
-        """Turn on or off rate limiting."""
-        self._config.rate_limit = rate_limit
-        if self._config._clear_memoized:
-            self.clear_memoized()
-
-    @property
-    def proxies(self) -> dict | None:
-        """dict: Turn on, off, or set proxy use with the Requests library."""
-        return self._config.proxies
-
-    @proxies.setter
-    def proxies(self, proxies: dict | None):
-        """Turn on, off, or set proxy use through the Requests library."""
-        self._config.proxies = proxies
-        if self._config._reset_session:
-            self._reset_session()
-
-    @property
-    def use_cache(self) -> bool:
-        """bool: Whether caching should be used; on (**True**) or off (**False**)."""
-        return self._config.use_cache
-
-    @use_cache.setter
-    def use_cache(self, use_cache: bool):
-        """Toggle using the cache or not."""
-        self._config.use_cache = use_cache
-
-    @property
-    def cache_size(self) -> int | None:
-        """int | None: Maximum number of cached results kept per method; None for no limit.
-
-        Note:
-            When the limit is reached, the least recently used result is dropped; lowering the limit trims the
-            cache right away.
-        """
-        return self._config.cache_size
-
-    @cache_size.setter
-    def cache_size(self, cache_size: int | None):
-        """Set the maximum number of cached results per method; None for no limit."""
-        self._config.cache_size = cache_size
-        for cache in self._cache.values():
-            trim_cache(cache, cache_size)
-
-    @property
-    def rate_limit_min_wait(self) -> timedelta:
-        """timedelta: Time to wait between calls.
-
-        Note:
-             Only used if rate_limit is **True**
-        """
-        return self._config.rate_limit_min_wait
-
-    @rate_limit_min_wait.setter
-    def rate_limit_min_wait(self, min_wait: timedelta):
-        """Set minimum wait to use for rate limiting."""
-        self._config.rate_limit_min_wait = min_wait
-
-    @property
-    def timeout(self) -> float | None:
-        """float: Response timeout for API requests.
-
-        Note:
-            Use **None** for no response timeout
-        """
-        return self._config.timeout
-
-    @timeout.setter
-    def timeout(self, timeout: float | None):
-        """Set request timeout in seconds (or fractions of a second)."""
-        self._config.timeout = timeout
-
-    @property
-    def verify_ssl(self) -> bool | str:
-        """bool | str: Verify SSL when using requests or path to cert file."""
-        return self._config.verify_ssl
-
-    @verify_ssl.setter
-    def verify_ssl(self, verify_ssl: bool | str):
-        """Set request verify SSL parameter; defaults to True if issue."""
-        self._config.verify_ssl = verify_ssl
-        if self._config._reset_session:
-            self._reset_session()
-
     @property
     def language(self) -> str:
-        """str: The API URL language, if possible this will update the API URL.
+        """str: The language code of the site.
 
         Note:
-            Use correct language titles with the updated API URL
-        Note:
-            Some API URLs do not encode language; unable to update if this is the case
+            Not settable; see :py:func:`mediawiki.MediaWiki.set_api_url`
         """
-        return self._config.lang
-
-    @language.setter
-    def language(self, lang: str):
-        """Set the language to use; attempts to change the API URL."""
-        self._config.lang = lang
-        if self._config._clear_memoized:
-            self.clear_memoized()
-
-    @property
-    def category_prefix(self) -> str:
-        """str: The category prefix to use when using category based functions.
-
-        Note:
-            Use the correct category name for the language selected
-        """
-        return self._config.category_prefix
-
-    @category_prefix.setter
-    def category_prefix(self, prefix: str):
-        """Set the category prefix correctly."""
-        self._config.category_prefix = prefix
-
-    @property
-    def user_agent(self) -> str:
-        """str: User agent string.
-
-        Note: If using in as part of another project, this should be changed
-        """
-        return self._config.user_agent
-
-    @user_agent.setter
-    def user_agent(self, user_agent: str):
-        """Set the new user agent string.
-
-        Note: Will need to re-log into the MediaWiki if user agent string is changed
-        """
-        self._config.user_agent = user_agent
-        if self._config._reset_session:
-            self._reset_session()
+        return self._lang
 
     @property
     def api_url(self) -> str:
         """str: API URL of the MediaWiki site.
 
         Note:
-            Not settable; See :py:func:`mediawiki.MediaWiki.set_api_url`
+            Not settable; see :py:func:`mediawiki.MediaWiki.set_api_url`
         """
-        return self._config.api_url
+        return self._api_url
 
     @property
     def memoized(self) -> dict[Any, Any]:
@@ -327,27 +176,6 @@ class MediaWiki:
             :py:func:`mediawiki.MediaWiki.clear_memoized`
         """
         return self._cache
-
-    @property
-    def refresh_interval(self) -> int | None:
-        """int: The interval at which the memoize cache is to be refresh."""
-        return self._config.refresh_interval
-
-    @refresh_interval.setter
-    def refresh_interval(self, refresh_interval: int):
-        """Set the new cache refresh interval."""
-        self._config.refresh_interval = refresh_interval
-
-    @property
-    def http_auth(self) -> HTTPAuthenticator | None:
-        """tuple|callable: HTTP authenticator to use to access the mediawiki site."""
-        return self._config.http_auth
-
-    @http_auth.setter
-    def http_auth(self, http_auth: HTTPAuthenticator | None):
-        """Set the HTTP authenticator, if needed, to use to access the mediawiki site."""
-        self._config.http_auth = http_auth
-        self._session.auth = http_auth
 
     def login(self, username: str, password: str, strict: bool = True) -> bool:
         """Login as specified user.
@@ -418,51 +246,41 @@ class MediaWiki:
                 url is not a valid MediaWiki site or login fails
             ValueError: if `lang` is not a language code (such as `en` or `zh-min-nan`)
         """
-        old_api_url = self._config.api_url
-        old_lang = self._config.lang
-        self._config.lang = lang  # validated by the setter
-        self._config.api_url = api_url.format(lang=self._config.lang)
-        self._config.username = username
-        self._config.password = password
+        new_lang = validate_lang(lang)  # before changing anything; it becomes part of the URL's host name
+        old_api_url, old_lang = self._api_url, self._lang
+        self._lang = new_lang
+        self._api_url = api_url.format(lang=new_lang)
         # new site: drop cookies / login state from the previous site
         self._reset_session()
         try:
-            if self._config.username is not None and self._config.password is not None:
-                self.login(self._config.username, self._config.password)
+            if username is not None and password is not None:
+                self.login(username, password)
             self._get_site_info()
             self.__supported_languages = None  # reset this
             self.__available_languages = None  # reset this
         except (rex.RequestException, MediaWikiBaseException) as exc:
             # reset api url and lang in the event that the exception was caught
-            self._config.api_url = old_api_url
-            self._config.lang = old_lang
+            self._api_url, self._lang = old_api_url, old_lang
             self._reset_session()
             if isinstance(exc, MediaWikiLoginError):
                 raise
             raise MediaWikiAPIURLError(api_url) from exc
-        self.clear_memoized()
+        self.clear_memoized()  # cached results belong to the previous site
 
     def _reset_session(self):
-        """Set session information."""
+        """Start a new HTTP session: drops cookies, so the site's login is gone too.
+
+        Settings such as the user agent, proxies and TLS verification aren't stored on the session; they are read
+        from `config` for every request (see `_request_options`).
+        """
         if self._session:
             self._session.close()
-
-        headers = {"User-Agent": self._config.user_agent}
         self._session = requests.Session()
-        self._session.auth = self._config.http_auth
-        self._session.headers.update(headers)
-        if self._config.proxies is not None:
-            self._session.proxies.update(self._config.proxies)
-        self._session.verify = self._config.verify_ssl
-
         self._is_logged_in = False
-        self._config._reset_session = False
 
     def clear_memoized(self):
         """Clear memoized (cached) values."""
-        if hasattr(self, "_cache"):
-            self._cache.clear()
-        self._config._clear_memoized = False
+        self._cache.clear()
 
     # non-setup functions
     @property
@@ -776,7 +594,7 @@ class MediaWiki:
             "cmprop": "ids|title|type",
             "cmtype": ("page|subcat|file" if subcategories else "page|file"),
             "cmlimit": (min(results, max_pull) if results is not None else max_pull),
-            "cmtitle": f"{self.category_prefix}:{category}",
+            "cmtitle": f"{self.config.category_prefix}:{category}",
         }
         pages = []
         subcats = []
@@ -796,8 +614,8 @@ class MediaWiki:
                     pages.append(rec["title"])
                 elif rec["type"] == "subcat":
                     tmp = rec["title"]
-                    if tmp.startswith(self.category_prefix):
-                        tmp = tmp[len(self.category_prefix) + 1 :]
+                    if tmp.startswith(self.config.category_prefix):
+                        tmp = tmp[len(self.config.category_prefix) + 1 :]
                     subcats.append(tmp)
 
             # MediaWiki < 1.26 used "query-continue"; newer versions use "continue"
@@ -907,17 +725,16 @@ class MediaWiki:
         if "action" not in params:
             params["action"] = "query"
 
-        limit = self._config.rate_limit
-        last_call = self._config._rate_limit_last_call
-        if limit and last_call and last_call + self._config.rate_limit_min_wait > datetime.now():
+        wait = self.config.rate_limit_wait
+        last_call = self._rate_limit_last_call
+        if self.config.rate_limit and last_call and last_call + wait > datetime.now():
             # call time to quick for rate limited api requests, wait
-            wait_time = (last_call + self._config.rate_limit_min_wait) - datetime.now()
-            time.sleep(wait_time.total_seconds())
+            time.sleep(((last_call + wait) - datetime.now()).total_seconds())
 
         req = self._get_response(params)
 
-        if self._config.rate_limit:
-            self._config._rate_limit_last_call = datetime.now()
+        if self.config.rate_limit:
+            self._rate_limit_last_call = datetime.now()
 
         return req
 
@@ -1020,13 +837,13 @@ class MediaWiki:
                     raise MediaWikiCategoryTreeError(cat)
                 try:
                     # category titles are exact; a search suggestion would point at the wrong page
-                    pag = self.page(f"{self.category_prefix}:{cat}", auto_suggest=False)
+                    pag = self.page(f"{self.config.category_prefix}:{cat}", auto_suggest=False)
                     categories[cat] = pag
                     parent_cats = categories[cat].categories
                     links[cat] = self.categorymembers(cat, results=None, subcategories=True)
                     break
                 except PageError as exc:
-                    raise PageError(f"{self.category_prefix}:{cat}") from exc
+                    raise PageError(f"{self.config.category_prefix}:{cat}") from exc
                 except (rex.RequestException, HTTPTimeoutError):
                     # transient network / server trouble: back off and retry
                     tries = tries + 1
@@ -1051,14 +868,24 @@ class MediaWiki:
                     links,
                 )
 
+    def _request_options(self) -> dict[str, Any]:
+        """Return the per-request settings from `config`, so a change applies to the next request."""
+        return {
+            "headers": {"User-Agent": self.config.user_agent},
+            "proxies": self.config.proxies,
+            "verify": self.config.verify_ssl,
+            "auth": self.config.http_auth,
+            "timeout": self.config.timeout,
+        }
+
     def _get_response(self, params: dict[str, Any]) -> dict[str, Any]:
         """Wrap the call to the requests package."""
-        r = self._session.get(self._config.api_url, params=params, timeout=self._config.timeout)
+        r = self._session.get(self._api_url, params=params, **self._request_options())
         return self._parse_response(r)
 
     def _post_response(self, params: dict[str, Any]) -> dict[str, Any]:
         """Wrap a post call to the requests package."""
-        r = self._session.post(self._config.api_url, data=params, timeout=self._config.timeout)
+        r = self._session.post(self._api_url, data=params, **self._request_options())
         return self._parse_response(r)
 
     def _parse_response(self, r: requests.Response) -> dict[str, Any]:

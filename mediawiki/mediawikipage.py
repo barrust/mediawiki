@@ -1021,8 +1021,8 @@ class MediaWikiPage:
         def _get_cat(val):
             """Parse the category correctly."""
             tmp = val["title"]
-            if tmp.startswith(self.mediawiki.category_prefix):
-                return tmp[len(self.mediawiki.category_prefix) + 1 :]
+            if tmp.startswith(self.mediawiki.config.category_prefix):
+                return tmp[len(self.mediawiki.config.category_prefix) + 1 :]
             return tmp
 
         tmp = [_get_cat(link) for link in results.get("categories", [])]

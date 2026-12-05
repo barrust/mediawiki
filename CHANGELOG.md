@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+* **Breaking:** settings moved to a public `Configuration`, available as `MediaWiki.config`
+  * `MediaWiki(url, lang, *, config=None, username=None, password=None, **settings)`: every argument after `url` and `lang` is keyword-only, and `settings` are `Configuration` fields
+  * Changes to `wiki.config` apply to the next request; invalid values raise `ValueError` instead of falling back to a default, and misspelled settings raise
+  * Changing the user agent, proxies or TLS verification no longer replaces the HTTP session, so you stay logged in; turning rate limiting on or off no longer clears the cache
+  * `verify_ssl` is honored even when `REQUESTS_CA_BUNDLE` is set in the environment (it was overridden before)
+  * `lang` only fills the `{lang}` placeholder in the URL; a URL without it is used as given
+  * Upgrading from 0.7:
+
+    | 0.7 | 0.8 |
+    | --- | --- |
+    | `wiki.timeout`, `wiki.rate_limit`, `wiki.proxies`, `wiki.use_cache`, `wiki.cache_size`, `wiki.verify_ssl`, `wiki.category_prefix`, `wiki.user_agent`, `wiki.refresh_interval`, `wiki.http_auth` | `wiki.config.<same name>` |
+    | `wiki.rate_limit_min_wait` | `wiki.config.rate_limit_wait` |
+    | `MediaWiki(cat_prefix=...)` | `MediaWiki(category_prefix=...)` |
+    | `wiki.language = "fr"` | `wiki.set_api_url(lang="fr")` (`language` is read-only) |
+    | `MediaWiki(url, "en", 15.0)` (positional settings) | `MediaWiki(url, "en", timeout=15.0)` |
 * `rate_limit_wait=timedelta(0)` (no wait) and `use_cache=False` in the configuration are no longer ignored in favor of the defaults
 * Add `cache_size` (default 1000): the most cached results kept per method, dropping the least recently used; `None` for no limit. Previously the cache grew without bound
 * Cached results are keyed on the arguments matched to the method's parameters: `search("x", 5)` and `search("x", results=5)` now share one cache entry, and arguments that only look alike as text (`5` and `"5"`) no longer share one

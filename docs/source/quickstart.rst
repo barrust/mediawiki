@@ -62,16 +62,34 @@ Set the User-Agent String
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 Per the `MediaWiki API Etiquette <https://www.mediawiki.org/wiki/API:Etiquette>`__
 it is recommended to not use a library's default user-agent string. Therefore,
-it is easy to change the `user-agent` string either during initialization or by
-setting the user_agent property:
+it is easy to change the `user-agent` string either during initialization or
+through the `config` settings:
 
 .. code: python
 
 >>> from mediawiki import MediaWiki
 >>> wikipedia = MediaWiki(user_agent='pyMediaWiki-User-Agent-String')
 >>>
->>> # Or reset it!
->>> wikipedia.user_agent = 'my-new-user-agent-string'
+>>> # Or change it; it applies to the next request
+>>> wikipedia.config.user_agent = 'my-new-user-agent-string'
+
+Settings
+^^^^^^^^
+
+All settings (timeout, rate limiting, caching, proxies, TLS verification, HTTP
+authentication, the category prefix and the user agent) live on a
+`Configuration` object, available as `config`. Pass them as keyword arguments,
+or build a `Configuration` once and reuse it for several sites:
+
+.. code: python
+
+>>> from datetime import timedelta
+>>> from mediawiki import Configuration, MediaWiki
+>>> settings = Configuration(user_agent='my-app/1.0', rate_limit=True, rate_limit_wait=timedelta(seconds=1))
+>>> wikipedia = MediaWiki(config=settings)
+>>> arch = MediaWiki('https://wiki.archlinux.org/api.php', config=settings, timeout=30)
+>>>
+>>> wikipedia.config.cache_size = None  # no limit on cached results
 
 Searching
 ^^^^^^^^^

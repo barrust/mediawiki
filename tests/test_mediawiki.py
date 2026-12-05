@@ -5,11 +5,14 @@ switching API URLs
 
 import time
 import unittest
+from dataclasses import replace
 from datetime import timedelta
 from unittest import mock
 
-from mediawiki import MediaWiki, MediaWikiAPIURLError, MediaWikiLoginError, __version__
-from mediawiki.configuraton import Configuration
+import requests
+
+import mediawiki
+from mediawiki import Configuration, MediaWiki, MediaWikiAPIURLError, MediaWikiLoginError, __version__
 from tests.utilities import AWOIAF, MINECRAFT, NOT_AN_API, USER_AGENT, WIKIPEDIA, WIKIPEDIA_FR, VCRTestCase, site
 
 
@@ -42,22 +45,21 @@ class TestSiteInfo(VCRTestCase):
     def test_default_user_agent(self):
         wiki = MediaWiki()
         expected = f"python-mediawiki/VERSION-{__version__}/(https://github.com/barrust/mediawiki)/BOT"
-        self.assertEqual(wiki.user_agent, expected)
-        self.assertEqual(wiki._session.headers["User-Agent"], expected)
+        self.assertEqual(wiki.config.user_agent, expected)
+        self.assertEqual(wiki._request_options()["headers"]["User-Agent"], expected)
 
     def test_init_user_agent(self):
         wiki = site(user_agent="test-user-agent")
-        self.assertEqual(wiki.user_agent, "test-user-agent")
-        self.assertEqual(wiki._session.headers["User-Agent"], "test-user-agent")
+        self.assertEqual(wiki.config.user_agent, "test-user-agent")
+        self.assertEqual(wiki._request_options()["headers"]["User-Agent"], "test-user-agent")
 
     def test_repr_config(self):
         expected = (
-            "Configuration(api_url=https://en.wikipedia.org/w/api.php, cache_size=1000, category_prefix=Category, "
-            "http_auth=None, lang=en, password=None, proxies=None, rate_limit=False, "
-            "rate_limit_min_wait=0:00:00.050000, refresh_interval=None, timeout=15.0, use_cache=True, "
-            f"user_agent={USER_AGENT}, username=None, verify_ssl=True)"
+            "Configuration(timeout=15.0, rate_limit=None, "
+            f"category_prefix='Category', user_agent='{USER_AGENT}', proxies=None, verify_ssl=True, "
+            "http_auth=None, use_cache=True, cache_ttl=None, cache_size=1000)"
         )
-        self.assertEqual(str(site()._config), expected)
+        self.assertEqual(repr(site().config), expected)
 
     def test_not_an_api_url(self):
         with self.assertRaises(MediaWikiAPIURLError) as ctx:
@@ -67,111 +69,128 @@ class TestSiteInfo(VCRTestCase):
 
 
 class TestSettings(VCRTestCase):
-    """settable properties"""
+    """settings live on wiki.config; changes apply to the next request"""
 
-    def test_user_agent_resets_session(self):
-        wiki = site()
-        session = wiki._session
-        wiki.user_agent = "test-user-agent"
-        self.assertEqual(wiki.user_agent, "test-user-agent")
-        self.assertIsNot(wiki._session, session)
-        self.assertEqual(wiki._session.headers["User-Agent"], "test-user-agent")
+    REMOVED = [
+        "timeout",
+        "rate_limit",
+        "rate_limit_min_wait",
+        "proxies",
+        "use_cache",
+        "cache_size",
+        "verify_ssl",
+        "category_prefix",
+        "user_agent",
+        "refresh_interval",
+        "http_auth",
+    ]
 
-    def test_timeout(self):
-        wiki = site()
-        self.assertEqual(wiki.timeout, 15.0)
-        wiki.timeout = 30
-        self.assertEqual(wiki.timeout, 30.0)
-        wiki.timeout = None
-        self.assertIsNone(wiki.timeout)
+    def _sent_options(self, wiki):
+        """the keyword arguments the next request is actually sent with"""
+        with mock.patch.object(requests.Session, "get", autospec=True, side_effect=requests.Session.get) as get:
+            wiki.search("chess")
+        return get.call_args.kwargs
 
-    def test_timeout_init(self):
-        self.assertIsNone(site(timeout=None).timeout)
-        self.assertEqual(site(timeout=3).timeout, 3.0)
+    def test_settings_as_arguments(self):
+        wiki = site(timeout=3, verify_ssl=False, category_prefix="Catégorie", use_cache=False, cache_ttl=10)
+        self.assertEqual(wiki.config.timeout, 3.0)
+        self.assertIs(wiki.config.verify_ssl, False)
+        self.assertEqual(wiki.config.category_prefix, "Catégorie")
+        self.assertIs(wiki.config.use_cache, False)
+        self.assertEqual(wiki.config.cache_ttl, 10.0)
 
-    def test_timeout_bad(self):
+    def test_config_object_is_copied(self):
+        config = Configuration(timeout=3, cache_size=50)
+        wiki = site(config=config, cache_size=5)  # keyword settings override the config object
+        self.assertIsNot(wiki.config, config)
+        self.assertEqual(wiki.config.timeout, 3.0)
+        self.assertEqual(wiki.config.cache_size, 5)
+        self.assertEqual(config.cache_size, 50)  # the caller's object is unchanged
+        wiki.config.timeout = 9
+        self.assertEqual(config.timeout, 3.0)
+
+    def test_invalid_settings(self):
+        with self.assertRaises(TypeError):
+            site(timout=3)  # misspelled
+        with self.assertRaises(TypeError):
+            site(cat_prefix="Category")  # renamed to category_prefix
         with self.assertRaises(ValueError):
             site(timeout="foo")
-
-    def test_verify_ssl(self):
         wiki = site()
-        self.assertIs(wiki.verify_ssl, True)
-        wiki.verify_ssl = False
-        self.assertIs(wiki.verify_ssl, False)
-        self.assertIs(wiki._session.verify, False)
-        wiki.verify_ssl = "/path/to/certs.pem"
-        self.assertEqual(wiki._session.verify, "/path/to/certs.pem")
-        wiki.verify_ssl = None  # invalid -> default
-        self.assertIs(wiki.verify_ssl, True)
+        with self.assertRaises(ValueError):
+            wiki.config.timeout = -1
+        with self.assertRaises(AttributeError):
+            wiki.config.timout = 5
 
-    def test_verify_ssl_init(self):
-        wiki = site(verify_ssl=False)
-        self.assertIs(wiki.verify_ssl, False)
-        self.assertIs(wiki._session.verify, False)
-
-    def test_proxies_init(self):
-        proxies = {"https": "http://proxy.example:3128"}
-        with mock.patch.object(MediaWiki, "_get_site_info"):  # don't actually go through the proxy
-            wiki = site(proxies=proxies)
-        self.assertEqual(wiki.proxies, proxies)
-        self.assertEqual(wiki._session.proxies, proxies)
-
-    def test_proxies(self):
+    def test_changes_apply_to_next_request(self):
         wiki = site()
-        self.assertIsNone(wiki.proxies)
-        proxies = {"https": "http://proxy.example:3128"}
-        wiki.proxies = proxies
-        self.assertEqual(wiki.proxies, proxies)
-        self.assertEqual(wiki._session.proxies, proxies)
-        wiki.proxies = "not a dict"
-        self.assertIsNone(wiki.proxies)
+        sent = self._sent_options(wiki)
+        self.assertEqual(sent["headers"]["User-Agent"], USER_AGENT)
+        self.assertIs(sent["verify"], True)
+        self.assertEqual(sent["timeout"], 15.0)
+        self.assertIsNone(sent["auth"])
+        self.assertIsNone(sent["proxies"])
 
-    def test_http_auth(self):
+        wiki.clear_memoized()
+        wiki.config.user_agent = "changed-agent/1.0"
+        wiki.config.verify_ssl = False
+        wiki.config.timeout = 30
+        wiki.config.http_auth = ("user", "pass")
+        wiki.config.proxies = {}
+        sent = self._sent_options(wiki)
+        self.assertEqual(sent["headers"]["User-Agent"], "changed-agent/1.0")
+        self.assertIs(sent["verify"], False)
+        self.assertEqual(sent["timeout"], 30.0)
+        self.assertEqual(sent["auth"], ("user", "pass"))
+        self.assertEqual(sent["proxies"], {})
+
+    def test_changes_keep_session_and_login(self):
+        """changing settings no longer replaces the HTTP session, so cookies and the login survive"""
         wiki = site()
-        self.assertIsNone(wiki.http_auth)
+        session = wiki._session
+        session.cookies.set("login-cookie", "1")
+        wiki._is_logged_in = True
+        wiki.config.user_agent = "changed-agent/1.0"
+        wiki.config.verify_ssl = False
+        wiki.config.proxies = {}
+        wiki.config.http_auth = ("user", "pass")
+        self.assertIs(wiki._session, session)
+        self.assertIn("login-cookie", wiki._session.cookies)
+        self.assertTrue(wiki.logged_in)
+
+    def test_settings_not_stored_on_session(self):
+        wiki = site(verify_ssl=False, http_auth=("user", "pass"))
         self.assertIsNone(wiki._session.auth)
-        auth = ("username", "password")
-        wiki.http_auth = auth
-        self.assertIs(wiki.http_auth, auth)
-        self.assertIs(wiki._session.auth, auth)
-        wiki.http_auth = None
-        self.assertIsNone(wiki._session.auth)
+        self.assertIs(wiki._session.verify, True)  # the requests default; the setting is sent per request
 
-    def test_http_auth_init(self):
-        def auth(request):
-            return request
-
-        wiki = site(http_auth=auth)
-        self.assertIs(wiki.http_auth, auth)
-        self.assertIs(wiki._session.auth, auth)
+    def test_old_setting_properties_removed(self):
+        wiki = site()
+        for name in self.REMOVED:
+            self.assertFalse(hasattr(wiki, name), name)
+            with self.assertRaises(AttributeError, msg=name):
+                setattr(wiki, name, None)
 
     def test_category_prefix(self):
         wiki = site()
-        self.assertEqual(wiki.category_prefix, "Category")
-        wiki.category_prefix = "Kategorie:"
-        self.assertEqual(wiki.category_prefix, "Kategorie")
-        self.assertEqual(site(cat_prefix="Catégorie").category_prefix, "Catégorie")
+        self.assertEqual(wiki.config.category_prefix, "Category")
+        wiki.config.category_prefix = "Kategorie:"
+        self.assertEqual(wiki.config.category_prefix, "Kategorie")
 
-    def test_rate_limit(self):
+    def test_rate_limit_toggle_keeps_cache(self):
         wiki = site()
-        self.assertFalse(wiki.rate_limit)
         wiki.search("chess")
-        wiki.rate_limit = True
-        self.assertTrue(wiki.rate_limit)
-        self.assertIsNone(wiki._config._rate_limit_last_call)
-        self.assertEqual(wiki.memoized, {})  # changing rate limiting clears the cache
-        self.assertEqual(wiki.rate_limit_min_wait, timedelta(milliseconds=50))
+        wiki.config.rate_limit = 0.5
+        self.assertIn("search", wiki.memoized)  # rate limiting doesn't change results, so the cache stays
 
-    def test_rate_limit_min_wait(self):
-        wiki = site(rate_limit=True)
-        self.assertIsNotNone(wiki._config._rate_limit_last_call)  # site info was requested
-        wiki.rate_limit_min_wait = timedelta(milliseconds=150)
-        self.assertEqual(wiki.rate_limit_min_wait, timedelta(milliseconds=150))
-        self.assertIsNone(wiki._config._rate_limit_last_call)
-        self.assertTrue(wiki.rate_limit)
+    def test_rate_limit_last_call(self):
+        wiki = site(rate_limit=0.05)
+        last_call = wiki._rate_limit_last_call
+        self.assertIsNotNone(last_call)  # site info was requested
+        wiki.config.rate_limit = 0.15
+        self.assertIs(wiki._rate_limit_last_call, last_call)  # the wait applies from the actual last request
 
     def test_rate_limit_waits(self):
-        wiki = site(rate_limit=True, rate_limit_wait=timedelta(milliseconds=200))
+        wiki = site(rate_limit=0.2)
         start = time.monotonic()
         wiki.search("chess")
         wiki.opensearch("new york")
@@ -181,7 +200,7 @@ class TestSettings(VCRTestCase):
     def test_no_rate_limit_no_last_call(self):
         wiki = site()
         wiki.search("chess")
-        self.assertIsNone(wiki._config._rate_limit_last_call)
+        self.assertIsNone(wiki._rate_limit_last_call)
 
 
 class TestCache(VCRTestCase):
@@ -222,32 +241,37 @@ class TestCache(VCRTestCase):
 
     def test_use_cache_off(self):
         wiki = site()
-        self.assertTrue(wiki.use_cache)
-        wiki.use_cache = False
-        self.assertFalse(wiki.use_cache)
+        self.assertTrue(wiki.config.use_cache)
+        wiki.config.use_cache = False
         wiki.search("chess")
         self.assertEqual(wiki.memoized, {})
-        wiki.use_cache = True
+        wiki.config.use_cache = True
         wiki.search("chess")
         self.assertNotEqual(wiki.memoized, {})
 
-    def test_refresh_interval_values(self):
+    def test_use_cache_off_at_creation(self):
+        wiki = site(use_cache=False)
+        wiki.search("chess")
+        self.assertEqual(wiki.memoized, {})
+
+    def test_cache_ttl_values(self):
         wiki = site()
-        self.assertIsNone(wiki.refresh_interval)
-        wiki.refresh_interval = 5
-        self.assertEqual(wiki.refresh_interval, 5)
-        wiki.refresh_interval = -5
-        self.assertIsNone(wiki.refresh_interval)
-        wiki.refresh_interval = "something"
-        self.assertIsNone(wiki.refresh_interval)
+        self.assertIsNone(wiki.config.cache_ttl)
+        wiki.config.cache_ttl = 5
+        self.assertEqual(wiki.config.cache_ttl, 5.0)
+        wiki.config.cache_ttl = 0.5
+        self.assertEqual(wiki.config.cache_ttl, 0.5)
+        for bad in (-5, 0, "something", True):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                wiki.config.cache_ttl = bad
+        self.assertEqual(wiki.config.cache_ttl, 0.5)
 
     def _cached_time(self, wiki):
         (entry,) = wiki.memoized["search"].values()
         return entry[0]
 
     def test_refresh_not_yet_due(self):
-        wiki = site()
-        wiki.refresh_interval = 2
+        wiki = site(cache_ttl=2)
         with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
             wiki.search("chess")
         with mock.patch("mediawiki.utilities.time.time", return_value=1001.0):
@@ -256,40 +280,56 @@ class TestCache(VCRTestCase):
 
     def test_refresh_due(self):
         wiki = site()
-        wiki.refresh_interval = 2
+        wiki.config.cache_ttl = 2
         with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
             wiki.search("chess")
         with mock.patch("mediawiki.utilities.time.time", return_value=1005.0):
             wiki.search("chess")
         self.assertEqual(self._cached_time(wiki), 1005.0)
 
+    def test_lowering_cache_size_trims_on_next_call(self):
+        wiki = site()
+        wiki.memoized["search"] = {(("query", str(i)),): (0.0, [str(i)]) for i in range(10)}
+        wiki.config.cache_size = 3
+        wiki.search("chess")
+        keys = list(wiki.memoized["search"])
+        self.assertEqual(len(keys), 3)
+        self.assertEqual(dict(keys[-1])["query"], "chess")  # the newest entry is kept
+
 
 class TestLanguage(VCRTestCase):
-    """changing the language / Wikipedia sub-domain"""
+    """the site's language; changing it goes through set_api_url()"""
 
     def test_lang_on_init(self):
-        wiki = site(lang="FR")
+        wiki = site("https://{lang}.wikipedia.org/w/api.php", lang="FR")
         self.assertEqual(wiki.language, "fr")
         self.assertEqual(wiki.api_url, WIKIPEDIA_FR)
+
+    def test_lang_only_fills_the_placeholder(self):
+        """a URL without {lang} is used as given; the language doesn't rewrite it"""
+        with mock.patch.object(MediaWiki, "_get_site_info"):
+            wiki = MediaWiki("https://en.wikipedia.org/w/api.php", lang="fr")
+        self.assertEqual(wiki.api_url, WIKIPEDIA)
+        self.assertEqual(wiki.language, "fr")
+
+    def test_language_is_read_only(self):
+        wiki = site()
+        with self.assertRaises(AttributeError):
+            wiki.language = "fr"
+        self.assertEqual(wiki.language, "en")
 
     def test_change_lang(self):
         wiki = site()
         wiki.search("chess")
-        wiki.language = "FR"
+        wiki.set_api_url(lang="FR")
         self.assertEqual(wiki.language, "fr")
         self.assertEqual(wiki.api_url, WIKIPEDIA_FR)
-        self.assertEqual(wiki.memoized, {})
+        self.assertEqual(wiki.memoized, {})  # results from the previous site are dropped
         self.assertEqual(wiki.page("Échecs", auto_suggest=False).url, "https://fr.wikipedia.org/wiki/%C3%89checs")
-
-    def test_change_lang_same(self):
-        wiki = site(WIKIPEDIA_FR, lang="fr")
-        wiki.language = "FR"
-        self.assertEqual(wiki.language, "fr")
-        self.assertEqual(wiki.api_url, WIKIPEDIA_FR)
 
     def test_change_lang_url_without_lang(self):
         wiki = site(AWOIAF)
-        wiki.language = "FR"
+        wiki.set_api_url(AWOIAF, lang="FR")
         self.assertEqual(wiki.language, "fr")
         self.assertEqual(wiki.api_url, AWOIAF)
 
@@ -361,7 +401,7 @@ class TestSetApiUrl(VCRTestCase):
         wiki.set_api_url(AWOIAF)
         self.assertIsNot(wiki._session, session)
         self.assertNotIn("leak", wiki._session.cookies)
-        self.assertEqual(wiki._session.headers["User-Agent"], USER_AGENT)
+        self.assertEqual(wiki._request_options()["headers"]["User-Agent"], USER_AGENT)
 
     def test_switch_to_bad_url_restores(self):
         wiki = site()
@@ -393,7 +433,7 @@ class TestLogin(VCRTestCase):
         with mock.patch.object(MediaWiki, "_post_response", return_value=self.SUCCESS):
             wiki = site(username="Example@bot", password="secret")
         self.assertTrue(wiki.logged_in)
-        self.assertEqual(wiki._config.username, "Example@bot")
+        self.assertNotIn("secret", repr(wiki.config))  # credentials aren't part of the configuration
 
     def test_login_failure(self):
         wiki = site()
@@ -435,15 +475,18 @@ class TestConfiguration(unittest.TestCase):
 
     def test_defaults(self):
         config = Configuration()
-        self.assertEqual(config.lang, "en")
-        self.assertEqual(config.api_url, WIKIPEDIA)
         self.assertEqual(config.timeout, 15.0)
         self.assertIs(config.verify_ssl, True)
         self.assertTrue(config.use_cache)
-        self.assertFalse(config.rate_limit)
+        self.assertIsNone(config.rate_limit)
+        self.assertIsNone(config.cache_ttl)
+        self.assertEqual(config.category_prefix, "Category")
+        self.assertEqual(config.cache_size, 1000)
+
+    def test_exported(self):
+        self.assertIs(mediawiki.Configuration, Configuration)
 
     def test_cache_size(self):
-        self.assertEqual(Configuration().cache_size, 1000)
         self.assertIsNone(Configuration(cache_size=None).cache_size)
         self.assertEqual(Configuration(cache_size=5).cache_size, 5)
         for bad in (0, -1, "10", 1.5, True):
@@ -454,36 +497,73 @@ class TestConfiguration(unittest.TestCase):
         self.assertIs(Configuration(verify_ssl=False).verify_ssl, False)
         self.assertIsNone(Configuration(timeout=None).timeout)
         self.assertIs(Configuration(use_cache=False).use_cache, False)
-        self.assertEqual(Configuration(rate_limit_wait=timedelta(0)).rate_limit_min_wait, timedelta(0))
+        self.assertEqual(Configuration(rate_limit=0).rate_limit, 0.0)
+
+    def test_invalid_values_raise(self):
+        bad_values = {
+            "timeout": ["x", 0, -1, True],
+            "rate_limit": [-1, "0.5", True, timedelta(seconds=1)],
+            "category_prefix": ["", ":", None],
+            "user_agent": ["", " ", None],
+            "proxies": ["http://proxy", ["x"]],
+            "verify_ssl": [None, "", 0],
+            "http_auth": ["user:pass", ("only-one",), (1, 2)],
+            "use_cache": [1, "no", None],
+            "cache_ttl": [0, -5, "10", True, timedelta(minutes=1)],
+        }
+        for name, values in bad_values.items():
+            for value in values:
+                with self.assertRaises(ValueError, msg=f"{name}={value!r}"):
+                    Configuration(**{name: value})
+                config = Configuration()
+                with self.assertRaises(ValueError, msg=f"{name}={value!r} (assignment)"):
+                    setattr(config, name, value)
+
+    def test_normalized_values(self):
+        self.assertEqual(Configuration(rate_limit=1).rate_limit, 1.0)
+        self.assertEqual(Configuration(cache_ttl=60).cache_ttl, 60.0)
+        self.assertEqual(Configuration(category_prefix="Kategorie:").category_prefix, "Kategorie")
+        self.assertEqual(Configuration(http_auth=["user", "pass"]).http_auth, ("user", "pass"))
+        self.assertEqual(Configuration(timeout=3).timeout, 3.0)
+        self.assertEqual(Configuration(verify_ssl="/path/to/ca.pem").verify_ssl, "/path/to/ca.pem")
+
+    def test_unknown_setting(self):
+        with self.assertRaises(TypeError):
+            Configuration(timout=3)
+        for old_name in ("rate_limit_wait", "refresh_interval"):  # renamed in 0.8
+            with self.assertRaises(TypeError, msg=old_name):
+                Configuration(**{old_name: 1})
+        config = Configuration()
+        with self.assertRaises(AttributeError):
+            config.timout = 3
+
+    def test_replace_copies(self):
+        config = Configuration(timeout=3)
+        copy = replace(config, cache_size=None)
+        self.assertEqual(copy.timeout, 3.0)
+        self.assertIsNone(copy.cache_size)
+        self.assertEqual(config.cache_size, 1000)
+        with self.assertRaises(ValueError):
+            replace(config, timeout="x")
 
     def test_repr_masks_credentials(self):
         """credentials never appear in repr(), which ends up in logs"""
-        config = Configuration(username="bot@app", password="s3cret-pass", http_auth=("admin", "basic-pw"))
-        text = repr(config)
-        self.assertNotIn("s3cret-pass", text)
+        text = repr(Configuration(http_auth=("admin", "basic-pw")))
         self.assertNotIn("basic-pw", text)
-        self.assertIn("password=***", text)
-        self.assertIn("http_auth=***", text)
-        self.assertIn("username=bot@app", text)
+        self.assertIn("http_auth='***'", text)
 
     def test_repr_masks_callable_auth(self):
         def auth(request):
             return request
 
-        self.assertIn("http_auth=***", repr(Configuration(http_auth=auth)))
+        self.assertIn("http_auth='***'", repr(Configuration(http_auth=auth)))
 
     def test_repr_shows_unset_credentials(self):
-        text = repr(Configuration())
-        self.assertIn("password=None", text)
-        self.assertIn("http_auth=None", text)
+        self.assertIn("http_auth=None", repr(Configuration()))
 
-    def test_lang_updates_url(self):
-        config = Configuration()
-        config.lang = "DE"
-        self.assertEqual(config.lang, "de")
-        self.assertEqual(config.api_url, "https://de.wikipedia.org/w/api.php")
-        self.assertTrue(config._clear_memoized)
-        self.assertTrue(config._reset_session)
+    def test_equality(self):
+        self.assertEqual(Configuration(timeout=3), Configuration(timeout=3.0))
+        self.assertNotEqual(Configuration(timeout=3), Configuration(timeout=4))
 
 
 if __name__ == "__main__":

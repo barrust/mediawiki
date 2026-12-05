@@ -6,7 +6,6 @@ import io
 import sys
 import time
 import unittest
-from datetime import timedelta
 from unittest import mock
 
 import requests
@@ -23,7 +22,7 @@ from mediawiki import (
     PageError,
     RedirectError,
 )
-from mediawiki.configuraton import Configuration, validate_lang
+from mediawiki.configuration import DEFAULT_USER_AGENT, Configuration, validate_lang
 from mediawiki.exceptions import MediaWikiForbidden
 from mediawiki.mediawikipage import MediaWikiPage, _absolute_src, html_to_text
 from mediawiki.utilities import is_relative_url, memoize, str_or_unicode
@@ -114,7 +113,7 @@ class TestMemoize(unittest.TestCase):
     class Site:
         def __init__(self):
             self.memoized = {}
-            self._config = Configuration()
+            self.config = Configuration()
             self.calls = 0
 
         @memoize
@@ -163,7 +162,7 @@ class TestMemoize(unittest.TestCase):
             self.site.search("x", nonsense=1)
 
     def test_cache_off(self):
-        self.site._config.use_cache = False
+        self.site.config.use_cache = False
         self.site.search("x")
         self.site.search("x")
         self.assertEqual(self.site.calls, 2)
@@ -174,7 +173,7 @@ class TestMemoize(unittest.TestCase):
             self.site.search(query)
 
     def test_cache_size_drops_least_recently_used(self):
-        self.site._config.cache_size = 2
+        self.site.config.cache_size = 2
         self._fill("a", "b")
         self.site.search("a")  # "a" is now more recently used than "b"
         self._fill("c")
@@ -192,14 +191,14 @@ class TestMemoize(unittest.TestCase):
                 return query
 
         site = Site()
-        site._config.cache_size = 1
+        site.config.cache_size = 1
         site.search("a")
         site.other("a")
         self.assertEqual(len(site.memoized["search"]), 1)
         self.assertEqual(len(site.memoized["other"]), 1)
 
     def test_cache_size_none_is_unlimited(self):
-        self.site._config.cache_size = None
+        self.site.config.cache_size = None
         self._fill(*(str(i) for i in range(1500)))
         self.assertEqual(len(self.site.memoized["search"]), 1500)
 
@@ -220,7 +219,7 @@ class TestMemoize(unittest.TestCase):
                 return query
 
         site = Site()
-        site._config.refresh_interval = 2
+        site.config.cache_ttl = 2
         with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
             site.lookup("x")
         site.failing = True
@@ -228,8 +227,8 @@ class TestMemoize(unittest.TestCase):
             site.lookup("x")
         self.assertEqual(list(site.memoized["lookup"].values()), [(1000.0, "x")])
 
-    def test_refresh_interval(self):
-        self.site._config.refresh_interval = 2
+    def test_cache_ttl(self):
+        self.site.config.cache_ttl = 2
         with mock.patch("mediawiki.utilities.time.time", return_value=1000.0):
             self.site.search("x")
         with mock.patch("mediawiki.utilities.time.time", return_value=1001.0):
@@ -241,12 +240,12 @@ class TestMemoize(unittest.TestCase):
 
 
 class TestZeroRateLimitWait(unittest.TestCase):
-    """MediaWiki(rate_limit_wait=timedelta(0)) means no wait between requests"""
+    """MediaWiki(rate_limit=0) means no wait between requests"""
 
     def test_zero_wait_is_kept_and_never_sleeps(self):
         with mock.patch.object(MediaWiki, "_get_site_info"):
-            wiki = MediaWiki(rate_limit=True, rate_limit_wait=timedelta(0))
-        self.assertEqual(wiki.rate_limit_min_wait, timedelta(0))
+            wiki = MediaWiki(rate_limit=0)
+        self.assertEqual(wiki.config.rate_limit, 0.0)
         with (
             mock.patch.object(MediaWiki, "_get_response", return_value={"query": {}}),
             mock.patch("mediawiki.mediawiki.time.sleep") as sleep,
@@ -256,34 +255,64 @@ class TestZeroRateLimitWait(unittest.TestCase):
         sleep.assert_not_called()
 
 
+class TestRateLimitWait(unittest.TestCase):
+    """rate_limit is the minimum number of seconds between requests"""
+
+    def test_waits_the_remaining_time(self):
+        with mock.patch.object(MediaWiki, "_get_site_info"):
+            wiki = MediaWiki(rate_limit=1)
+        with (
+            mock.patch.object(MediaWiki, "_get_response", return_value={"query": {}}),
+            mock.patch("mediawiki.mediawiki.time.monotonic", side_effect=[100.0, 100.25, 101.0]),
+            mock.patch("mediawiki.mediawiki.time.sleep") as sleep,
+        ):
+            wiki.wiki_request({"meta": "siteinfo"})  # first request: nothing to wait for
+            wiki.wiki_request({"meta": "siteinfo"})  # 0.25 s later
+        sleep.assert_called_once_with(0.75)
+
+    def test_no_limit_never_sleeps(self):
+        with mock.patch.object(MediaWiki, "_get_site_info"):
+            wiki = MediaWiki()
+        self.assertIsNone(wiki.config.rate_limit)
+        with (
+            mock.patch.object(MediaWiki, "_get_response", return_value={"query": {}}),
+            mock.patch("mediawiki.mediawiki.time.sleep") as sleep,
+        ):
+            for _ in range(3):
+                wiki.wiki_request({"meta": "siteinfo"})
+        sleep.assert_not_called()
+        self.assertIsNone(wiki._rate_limit_last_call)
+
+
 class TestCacheSizeSetting(unittest.TestCase):
-    """MediaWiki.cache_size validates the value and trims existing caches when lowered"""
+    """cache_size lives on the configuration and is applied as results are cached"""
 
     def _site(self, **kwargs):
         with mock.patch.object(MediaWiki, "_get_site_info"):
             return MediaWiki(**kwargs)
 
     def test_default_and_init(self):
-        self.assertEqual(self._site().cache_size, 1000)
-        self.assertIsNone(self._site(cache_size=None).cache_size)
-        self.assertEqual(self._site(cache_size=5).cache_size, 5)
+        self.assertEqual(self._site().config.cache_size, 1000)
+        self.assertIsNone(self._site(cache_size=None).config.cache_size)
+        self.assertEqual(self._site(cache_size=5).config.cache_size, 5)
         with self.assertRaises(ValueError):
             self._site(cache_size=0)
 
-    def test_lowering_trims_oldest(self):
+    def test_lowering_trims_on_next_call(self):
+        """each method's cache is trimmed, oldest first, the next time that method caches a result"""
         wiki = self._site()
-        wiki.memoized["search"] = {("q", i): (0.0, i) for i in range(10)}
-        wiki.memoized["summary"] = {("q", i): (0.0, i) for i in range(3)}
-        wiki.cache_size = 4
-        self.assertEqual(wiki.cache_size, 4)
-        self.assertEqual(list(wiki.memoized["search"]), [("q", i) for i in range(6, 10)])
-        self.assertEqual(len(wiki.memoized["summary"]), 3)
+        wiki.memoized["search"] = {(("query", str(i)),): (0.0, [str(i)]) for i in range(10)}
+        wiki.config.cache_size = 4
+        with mock.patch.object(MediaWiki, "wiki_request", return_value={"query": {"search": []}}):
+            wiki.search("new")
+        queries = [dict(key)["query"] for key in wiki.memoized["search"]]
+        self.assertEqual(queries, ["7", "8", "9", "new"])
 
     def test_invalid_value_keeps_setting(self):
         wiki = self._site(cache_size=5)
         with self.assertRaises(ValueError):
-            wiki.cache_size = -1
-        self.assertEqual(wiki.cache_size, 5)
+            wiki.config.cache_size = -1
+        self.assertEqual(wiki.config.cache_size, 5)
 
 
 class TestSectionText(unittest.TestCase):
@@ -395,7 +424,8 @@ class TestResponseHandling(unittest.TestCase):
 
     def setUp(self):
         self.wiki = MediaWiki.__new__(MediaWiki)
-        self.wiki._config = Configuration(api_url="https://example.org/w/api.php")
+        self.wiki.config = Configuration()
+        self.wiki._api_url = "https://example.org/w/api.php"
 
     def test_json(self):
         resp = self._response(200, '{"query": {}}', {"content-type": "application/json"})
@@ -432,8 +462,15 @@ class TestResponseHandling(unittest.TestCase):
         self.wiki._session = session
         self.assertEqual(self.wiki._get_response({"x": 1}), {"a": 1})
         self.assertEqual(self.wiki._post_response({"y": 2}), {"b": 2})
-        session.get.assert_called_once_with("https://example.org/w/api.php", params={"x": 1}, timeout=15.0)
-        session.post.assert_called_once_with("https://example.org/w/api.php", data={"y": 2}, timeout=15.0)
+        options = {
+            "headers": {"User-Agent": DEFAULT_USER_AGENT},
+            "proxies": None,
+            "verify": True,
+            "auth": None,
+            "timeout": 15.0,
+        }
+        session.get.assert_called_once_with("https://example.org/w/api.php", params={"x": 1}, **options)
+        session.post.assert_called_once_with("https://example.org/w/api.php", data={"y": 2}, **options)
 
 
 class TestStartupErrors(unittest.TestCase):
@@ -488,13 +525,6 @@ class TestLanguageCodes(unittest.TestCase):
             with self.assertRaises(ValueError, msg=lang):
                 validate_lang(lang)
 
-    def test_config_setter(self):
-        config = Configuration()
-        with self.assertRaises(ValueError):
-            config.lang = "evil.example/x?"
-        self.assertEqual(config.lang, "en")
-        self.assertEqual(config.api_url, "https://en.wikipedia.org/w/api.php")
-
     def test_mediawiki_init_sends_no_request(self):
         with mock.patch.object(requests.Session, "get") as get, self.assertRaises(ValueError):
             MediaWiki(lang="evil.example/x?")
@@ -504,9 +534,9 @@ class TestLanguageCodes(unittest.TestCase):
         with mock.patch.object(MediaWiki, "_get_site_info"):
             return MediaWiki()
 
-    def test_language_setter(self):
+    def test_language_is_read_only(self):
         wiki = self._site()
-        with self.assertRaises(ValueError):
+        with self.assertRaises(AttributeError):
             wiki.language = "attacker.example#"
         self.assertEqual(wiki.language, "en")
         self.assertEqual(wiki.api_url, "https://en.wikipedia.org/w/api.php")
@@ -525,7 +555,7 @@ class TestSiteInfoParsing(unittest.TestCase):
 
     def _site_info(self, general, extensions=None):
         wiki = MediaWiki.__new__(MediaWiki)
-        wiki._config = Configuration()
+        wiki.config = Configuration()
         response = {"query": {"general": general}}
         if extensions is not None:
             response["query"]["extensions"] = extensions
@@ -567,7 +597,7 @@ class TestSiteInfoParsing(unittest.TestCase):
 
     def test_missing_query(self):
         wiki = MediaWiki.__new__(MediaWiki)
-        wiki._config = Configuration()
+        wiki.config = Configuration()
         with (
             mock.patch.object(MediaWiki, "wiki_request", return_value={}),
             self.assertRaises(MediaWikiException),

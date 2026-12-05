@@ -1,12 +1,56 @@
 [build-system]
-requires = [
-    "setuptools>=42",
-    "wheel",
-    "setuptools_scm>=6.2",
-    "requests>=2.0.0,<3.0.0",
-    "beautifulsoup4",
-]
+# setuptools-scm only selects the files for the source distribution (everything tracked in git, so the tests and
+# their recorded cassettes are included); the version is read from mediawiki/_version.py
+requires = ["setuptools>=77", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "pymediawiki"
+dynamic = ["version"]
+description = "Wikipedia and MediaWiki API wrapper for Python"
+readme = "README.rst"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Tyler Barrus", email = "barrust@gmail.com" }]
+keywords = ["python", "mediawiki", "wikipedia", "API", "wiki", "parser", "natural language processing", "nlp"]
+requires-python = ">=3.10"
+dependencies = ["beautifulsoup4", "requests>=2.0.0,<3.0.0"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Intended Audience :: Science/Research",
+    "Topic :: Software Development :: Libraries",
+    "Topic :: Utilities",
+    "Topic :: Internet",
+    "Topic :: Internet :: WWW/HTTP :: Dynamic Content :: Wiki",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/barrust/mediawiki"
+Documentation = "https://pymediawiki.readthedocs.io/"
+Issues = "https://github.com/barrust/mediawiki/issues"
+Changelog = "https://github.com/barrust/mediawiki/blob/master/CHANGELOG.md"
+
+[tool.setuptools.dynamic]
+version = { attr = "mediawiki._version.VERSION" }
+
+[tool.setuptools.packages.find]
+include = ["mediawiki*"]
+
+[tool.setuptools.package-data]
+mediawiki = ["py.typed"]
 
 [tool.ruff]
 line-length = 120
@@ -32,4 +76,3 @@ include = ["mediawiki"]
 # docstring rules apply to the library only
 "tests/**" = ["D"]
 "docs/**" = ["D"]
-"setup.py" = ["D"]

@@ -59,7 +59,7 @@ To install ``mediawiki``, simply clone the `repository on GitHub
 
 ::
 
-    $ python setup.py install
+    $ pip install .
 
 ``mediawiki`` supports python versions 3.10 and newer (tested on 3.10 - 3.15)
 

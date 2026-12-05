@@ -5,8 +5,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, fields
 from typing import Any
 
+from mediawiki._version import VERSION
+
 URL: str = "https://github.com/barrust/mediawiki"
-VERSION: str = "0.7.5"
 
 HTTPAuthenticator = tuple[str, str] | Callable[[Any], Any]
 

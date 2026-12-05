@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* Packaging metadata moved from `setup.cfg`/`setup.py` to `pyproject.toml`; building no longer needs the runtime dependencies, and install with `pip install .`
 * **Breaking:** settings moved to a public `Configuration`, available as `MediaWiki.config`
   * `MediaWiki(url, lang, *, config=None, username=None, password=None, **settings)`: every argument after `url` and `lang` is keyword-only, and `settings` are `Configuration` fields
   * Durations are numbers of seconds: `timeout`, `rate_limit` and `cache_ttl`

@@ -29,7 +29,7 @@ then run the following command from the extracted folder:
 
 ::
 
-    $ python setup.py install
+    $ pip install .
 
 Setup
 ^^^^^

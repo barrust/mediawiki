@@ -19,6 +19,7 @@ def memoize(func: Callable) -> Callable:
         `use_cache`, `refresh_interval` and `cache_size` settings.
     """
     signature = inspect.signature(func)
+    name = getattr(func, "__name__", repr(func))  # the cache's key for this method
 
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
@@ -38,7 +39,7 @@ def memoize(func: Callable) -> Callable:
         except TypeError:
             return func(*args, **kwargs)  # an argument can't be part of a key; don't cache this call
 
-        cache = obj.memoized.setdefault(func.__name__, {})
+        cache = obj.memoized.setdefault(name, {})
         refresh = obj.config.refresh_interval
         entry = cache.get(key)
         if entry is None or (refresh is not None and time.time() - entry[0] > refresh):

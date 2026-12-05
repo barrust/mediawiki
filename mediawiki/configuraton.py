@@ -2,8 +2,8 @@
 
 import re
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta
+from dataclasses import dataclass, fields
+from datetime import timedelta
 from typing import Any
 
 URL: str = "https://github.com/barrust/mediawiki"
@@ -11,14 +11,12 @@ VERSION: str = "0.7.5"
 
 HTTPAuthenticator = tuple[str, str] | Callable[[Any], Any]
 
-# Sentinel so that an explicit `timeout=None` (no timeout) can be told apart from "not provided"
-_UNSET: Any = object()
-
 # entries kept per cached method; None means no limit
 DEFAULT_CACHE_SIZE: int = 1000
+DEFAULT_USER_AGENT: str = f"python-mediawiki/VERSION-{VERSION}/({URL})/BOT"
 
 # settings that are never shown in full by repr()
-_SECRET_SETTINGS = ("password", "http_auth")
+_SECRET_SETTINGS = ("http_auth",)
 
 # language codes as used in Wikimedia subdomains, e.g. "en", "simple", "zh-min-nan", "be-x-old"
 _LANG_CODE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -39,318 +37,141 @@ def validate_lang(lang: str) -> str:
     return code
 
 
-@dataclass
-class Configuration:
-    """Configuration class."""
+def _invalid(name: str, expected: str, value: Any) -> ValueError:
+    return ValueError(f"{name} must be {expected}, not {value!r}")
 
-    _lang: str = field(default="en", init=False, repr=False)
-    _api_url: str = field(default="https://en.wikipedia.org/w/api.php", init=False, repr=False)
-    _category_prefix: str = field(default="Category", init=False, repr=False)
-    _timeout: float | None = field(default=15.0, init=False, repr=False)
-    _user_agent: str = field(default=f"python-mediawiki/VERSION-{VERSION}/({URL})/BOT", init=False, repr=False)
-    _proxies: dict | None = field(default=None, init=False, repr=False)
-    _verify_ssl: bool | str = field(default=True, init=False, repr=False)
-    _rate_limit: bool = field(default=False, init=False, repr=False)
-    _rate_limit_min_wait: timedelta = field(default=timedelta(milliseconds=50), init=False, repr=False)
-    _username: str | None = field(default=None, init=False, repr=False)
-    _password: str | None = field(default=None, init=False, repr=False)
-    _refresh_interval: int | None = field(default=None, init=False, repr=False)
-    _use_cache: bool = field(default=True, init=False, repr=False)
-    _cache_size: int | None = field(default=DEFAULT_CACHE_SIZE, init=False, repr=False)
-    _http_auth: HTTPAuthenticator | None = field(default=None, init=False, repr=False)
 
-    #  not in repr
-    _reset_session: bool = field(default=True, init=False, repr=False)
-    _clear_memoized: bool = field(default=False, init=False, repr=False)
-    _rate_limit_last_call: datetime | None = field(default=None, init=False, repr=False)
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
-    def __init__(
-        self,
-        lang: str | None = None,
-        api_url: str | None = None,
-        category_prefix: str | None = None,
-        timeout: float | None = _UNSET,
-        user_agent: str | None = None,
-        proxies: dict | None = None,
-        verify_ssl: bool | str | None = None,
-        rate_limit: bool = False,
-        rate_limit_wait: timedelta | None = None,
-        username: str | None = None,
-        password: str | None = None,
-        refresh_interval: int | None = None,
-        use_cache: bool = True,
-        cache_size: int | None = _UNSET,
-        http_auth: HTTPAuthenticator | None = None,
-    ):
-        if api_url:
-            self._api_url = api_url
 
-        if lang:
-            self.lang = lang
+def _check_timeout(value: Any) -> float | None:
+    if value is None:
+        return None
+    if not _is_number(value) or value <= 0:
+        raise _invalid("timeout", "a positive number of seconds or None", value)
+    return float(value)
 
-        if category_prefix:
-            self.category_prefix = category_prefix
 
-        if user_agent:
-            self._user_agent = user_agent
-
-        if proxies:
-            self.proxies = proxies
-
-        if verify_ssl is not None:
-            self.verify_ssl = verify_ssl
-
-        if rate_limit:
-            self.rate_limit = rate_limit
-
-        if rate_limit_wait is not None:  # timedelta(0) means no wait
-            self._rate_limit_min_wait = rate_limit_wait
-
-        if username:
-            self.username = username
-
-        if password:
-            self.password = password
-
-        if refresh_interval:
-            self.refresh_interval = refresh_interval
-
-        self.use_cache = use_cache  # False must turn the cache off
-
-        if cache_size is not _UNSET:
-            self.cache_size = cache_size
-
-        if timeout is not _UNSET:
-            self.timeout = timeout
-
-        if http_auth:
-            self.http_auth = http_auth
-
-    def __repr__(self):
-        """Return the settings, without the internal state; credentials are masked."""
-        keys = [
-            x.replace("_", "", 1)
-            for x in sorted(asdict(self).keys())
-            if x not in ["_rate_limit_last_call", "_clear_memoized", "_reset_session"]
-        ]
-        full = [f"{x}={self._repr_value(x)}" for x in keys]
-        return f"Configuration({', '.join(full)})"
-
-    def _repr_value(self, key: str) -> Any:
-        """Return a setting for display, masking credentials so they don't end up in logs."""
-        value = self.__getattribute__(key)
-        if key in _SECRET_SETTINGS and value is not None:
-            return "***"
+def _check_bool(name: str) -> Callable[[Any], bool]:
+    def check(value: Any) -> bool:
+        if not isinstance(value, bool):
+            raise _invalid(name, "True or False", value)
         return value
 
-    @property
-    def lang(self) -> str:
-        """str: The API URL language, if possible this will update the API URL.
+    return check
 
-        Note:
-            Use correct language titles with the updated API URL
-        Note:
-            Some API URLs do not encode language; unable to update if this is the case
-        """
-        return self._lang
 
-    @lang.setter
-    def lang(self, language: str):
-        """Set the language to use; attempts to change the API URL."""
-        language = validate_lang(language)
-        if self._lang == language:
-            return
-        url = self._api_url
-        tmp = url.replace(f"/{self._lang}.", f"/{language}.")
+def _check_rate_limit_wait(value: Any) -> timedelta:
+    if not isinstance(value, timedelta) or value < timedelta(0):
+        raise _invalid("rate_limit_wait", "a timedelta of zero or more", value)
+    return value
 
-        self.api_url = tmp
-        self._lang = language
-        self._clear_memoized = True
 
-    @property
-    def api_url(self) -> str:
-        """str: API URL of the MediaWiki site.
+def _check_category_prefix(value: Any) -> str:
+    prefix = value[:-1] if isinstance(value, str) and value.endswith(":") else value
+    if not isinstance(prefix, str) or not prefix:
+        raise _invalid("category_prefix", "a non-empty string such as 'Category'", value)
+    return prefix
 
-        Note:
-            Not settable; See :py:func:`mediawiki.MediaWiki.set_api_url`
-        """
-        return self._api_url
 
-    @api_url.setter
-    def api_url(self, api_url: str):
-        self._lang = self.lang.lower()
-        self._api_url = api_url.format(lang=self._lang)
+def _check_user_agent(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise _invalid("user_agent", "a non-empty string", value)
+    return value
 
-        # reset session
-        self._reset_session = True
 
-    @property
-    def category_prefix(self) -> str:
-        """str: The category prefix to use when using category based functions.
+def _check_proxies(value: Any) -> dict | None:
+    if value is not None and not isinstance(value, dict):
+        raise _invalid("proxies", "a dict such as {'https': 'http://proxy:3128'} or None", value)
+    return value
 
-        Note:
-            Use the correct category name for the language selected
-        """
-        return self._category_prefix
 
-    @category_prefix.setter
-    def category_prefix(self, category_prefix: str):
-        """Set the category prefix correctly."""
-        self._category_prefix = category_prefix[:-1] if category_prefix[-1:] == ":" else category_prefix
+def _check_verify_ssl(value: Any) -> bool | str:
+    if isinstance(value, bool) or (isinstance(value, str) and value):
+        return value
+    raise _invalid("verify_ssl", "True, False or the path to a CA bundle", value)
 
-    @property
-    def user_agent(self) -> str:
-        """str: User agent string.
 
-        Note:
-            If using in as part of another project, this should be changed
-        """
-        return self._user_agent
+def _check_http_auth(value: Any) -> HTTPAuthenticator | None:
+    if value is None or callable(value):
+        return value
+    if isinstance(value, (tuple, list)) and len(value) == 2 and all(isinstance(part, str) for part in value):
+        return (value[0], value[1])
+    raise _invalid("http_auth", "a (username, password) tuple, a requests auth object or None", value)
 
-    @user_agent.setter
-    def user_agent(self, user_agent: str):
-        """Set the new user agent string.
 
-        Note:
-            Will need to re-log into the MediaWiki if user agent string is changed
-        """
-        self._user_agent = user_agent
+def _check_positive_int_or_none(name: str) -> Callable[[Any], int | None]:
+    def check(value: Any) -> int | None:
+        if value is not None and not (isinstance(value, int) and not isinstance(value, bool) and value > 0):
+            raise _invalid(name, "a positive integer or None", value)
+        return value
 
-        # reset session
-        self._reset_session = True
+    return check
 
-    @property
-    def proxies(self) -> dict | None:
-        """dict: Turn on, off, or set proxy use with the Requests library."""
-        return self._proxies
 
-    @proxies.setter
-    def proxies(self, proxies: dict | None):
-        """Turn on, off, or set proxy use through the Requests library."""
-        self._proxies = proxies if isinstance(proxies, dict) else None
+_VALIDATORS: dict[str, Callable[[Any], Any]] = {
+    "timeout": _check_timeout,
+    "rate_limit": _check_bool("rate_limit"),
+    "rate_limit_wait": _check_rate_limit_wait,
+    "category_prefix": _check_category_prefix,
+    "user_agent": _check_user_agent,
+    "proxies": _check_proxies,
+    "verify_ssl": _check_verify_ssl,
+    "http_auth": _check_http_auth,
+    "use_cache": _check_bool("use_cache"),
+    "refresh_interval": _check_positive_int_or_none("refresh_interval"),
+    "cache_size": _check_positive_int_or_none("cache_size"),
+}
 
-        # reset session
-        self._reset_session = True
 
-    @property
-    def verify_ssl(self) -> bool | str:
-        """bool | str: Verify SSL when using requests or path to cert file."""
-        return self._verify_ssl
+@dataclass(slots=True)
+class Configuration:
+    """Settings that control how a :py:class:`mediawiki.MediaWiki` object talks to its site.
 
-    @verify_ssl.setter
-    def verify_ssl(self, verify_ssl: bool | str | None):
-        """Set request verify SSL parameter; defaults to True if issue."""
-        self._verify_ssl = verify_ssl if isinstance(verify_ssl, (bool, str)) else True
+    Values are checked when the configuration is created and whenever a setting is changed; changes made through
+    `MediaWiki.config` apply to the next request.
 
-        # reset session
-        self._reset_session = True
+    Args:
+        timeout (float|None): Seconds to wait for a response; None for no timeout
+        rate_limit (bool): Wait at least `rate_limit_wait` between requests
+        rate_limit_wait (timedelta): Minimum time between requests when rate limiting
+        category_prefix (str): The site's category namespace name, e.g. "Category" or "Kategorie"
+        user_agent (str): User-Agent header; set one that identifies your application
+        proxies (dict|None): Proxies passed to the requests library
+        verify_ssl (bool|str): Verify TLS certificates, or the path to a CA bundle
+        http_auth (tuple|callable|None): HTTP authentication passed to the requests library
+        use_cache (bool): Cache the results of search, summary and similar methods
+        refresh_interval (int|None): Seconds after which a cached result is fetched again; None to keep it
+        cache_size (int|None): Most cached results kept per method (least recently used dropped first); None for
+            no limit
+    Raises:
+        ValueError: if a setting has an invalid value
+    """
 
-    @property
-    def rate_limit(self) -> bool:
-        """bool: Turn on or off Rate Limiting."""
-        return self._rate_limit
+    timeout: float | None = 15.0
+    rate_limit: bool = False
+    rate_limit_wait: timedelta = timedelta(milliseconds=50)
+    category_prefix: str = "Category"
+    user_agent: str = DEFAULT_USER_AGENT
+    proxies: dict | None = None
+    verify_ssl: bool | str = True
+    http_auth: HTTPAuthenticator | None = None
+    use_cache: bool = True
+    refresh_interval: int | None = None
+    cache_size: int | None = DEFAULT_CACHE_SIZE
 
-    @rate_limit.setter
-    def rate_limit(self, rate_limit: bool):
-        """Turn on or off rate limiting."""
-        self._rate_limit = bool(rate_limit)
-        self._rate_limit_last_call = None
-        self._clear_memoized = True
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Check every value, whether set when the configuration is created or changed later."""
+        check = _VALIDATORS.get(name)
+        object.__setattr__(self, name, check(value) if check else value)
 
-    @property
-    def rate_limit_min_wait(self) -> timedelta:
-        """timedelta: Time to wait between calls.
-
-        Note:
-            Only used if rate_limit is **True**
-        """
-        return self._rate_limit_min_wait
-
-    @rate_limit_min_wait.setter
-    def rate_limit_min_wait(self, min_wait: timedelta):
-        """Set minimum wait to use for rate limiting."""
-        self._rate_limit_min_wait = min_wait
-        self._rate_limit_last_call = None
-
-    @property
-    def username(self) -> str | None:
-        """str | None: Username to use to log into the mediawiki site."""
-        return self._username
-
-    @username.setter
-    def username(self, username: str | None):
-        """Set the username, if needed, to log into the mediawiki site."""
-        self._username = username
-
-    @property
-    def password(self) -> str | None:
-        """str | None: Password to use to log into the mediawiki site."""
-        return self._password
-
-    @password.setter
-    def password(self, password: str | None):
-        """Set the password, if needed, to log into the mediawiki site."""
-        self._password = password
-
-    @property
-    def refresh_interval(self) -> int | None:
-        """int | None: The interval at which the memoize cache is to be refresh."""
-        return self._refresh_interval
-
-    @refresh_interval.setter
-    def refresh_interval(self, refresh_interval: int | None):
-        """Set the new cache refresh interval."""
-        self._refresh_interval = (
-            refresh_interval if isinstance(refresh_interval, int) and refresh_interval > 0 else None
-        )
-
-    @property
-    def use_cache(self) -> bool:
-        """bool: Whether caching should be used; on (**True**) or off (**False**)."""
-        return self._use_cache
-
-    @use_cache.setter
-    def use_cache(self, use_cache: bool):
-        """Toggle using the cache or not."""
-        self._use_cache = bool(use_cache)
-
-    @property
-    def cache_size(self) -> int | None:
-        """int | None: Maximum number of cached results kept per method; None for no limit.
-
-        Note:
-            When the limit is reached, the least recently used result is dropped.
-        """
-        return self._cache_size
-
-    @cache_size.setter
-    def cache_size(self, cache_size: int | None):
-        """Set the maximum number of cached results per method; None for no limit."""
-        is_count = isinstance(cache_size, int) and not isinstance(cache_size, bool)
-        if cache_size is not None and not (is_count and cache_size > 0):
-            raise ValueError(f"cache_size must be a positive integer or None, not {cache_size!r}")
-        self._cache_size = cache_size
-
-    @property
-    def timeout(self) -> float | None:
-        """float: Response timeout for API requests.
-
-        Note:
-            Use **None** for no response timeout
-        """
-        return self._timeout
-
-    @timeout.setter
-    def timeout(self, timeout: float | None):
-        """Set request timeout in seconds (or fractions of a second)."""
-        self._timeout = None if timeout is None else float(timeout)
-
-    @property
-    def http_auth(self) -> HTTPAuthenticator | None:
-        """tuple|callable: HTTP authenticator to use to access the mediawiki site."""
-        return self._http_auth
-
-    @http_auth.setter
-    def http_auth(self, http_auth: HTTPAuthenticator | None):
-        """Set the HTTP authenticator, if needed, to use to access the mediawiki site."""
-        self._http_auth = http_auth
+    def __repr__(self) -> str:
+        """Return the settings; credentials are masked so they don't end up in logs."""
+        parts = []
+        for setting in fields(self):
+            value = getattr(self, setting.name)
+            if setting.name in _SECRET_SETTINGS and value is not None:
+                value = "***"
+            parts.append(f"{setting.name}={value!r}")
+        return f"Configuration({', '.join(parts)})"

@@ -1,6 +1,6 @@
 """mediawiki module initialization."""
 
-from mediawiki.configuraton import URL, VERSION
+from mediawiki.configuraton import URL, VERSION, Configuration
 from mediawiki.exceptions import (
     DisambiguationError,
     HTTPTimeoutError,
@@ -28,6 +28,7 @@ __download_url__ = f"{__url__}/tarball/v{__version__}"
 
 __all__ = [
     "MediaWiki",
+    "Configuration",
     "MediaWikiPage",
     "PageError",
     "RedirectError",

@@ -15,8 +15,8 @@ def memoize(func: Callable) -> Callable:
     method keeps at most `cache_size` results; when it's full, the least recently used result is dropped.
 
     Note:
-        This assumes that the class of the memoized methods already has a `memoized` and
-        `refresh_interval` property.
+        This assumes that the class of the memoized methods has a `memoized` dict and a `config` with
+        `use_cache`, `refresh_interval` and `cache_size` settings.
     """
     signature = inspect.signature(func)
 
@@ -24,7 +24,7 @@ def memoize(func: Callable) -> Callable:
     def wrapper(*args, **kwargs):
         """Wrap it up and store info in a cache."""
         obj = args[0]
-        if obj._config.use_cache is False:
+        if obj.config.use_cache is False:
             return func(*args, **kwargs)
 
         try:
@@ -39,13 +39,13 @@ def memoize(func: Callable) -> Callable:
             return func(*args, **kwargs)  # an argument can't be part of a key; don't cache this call
 
         cache = obj.memoized.setdefault(func.__name__, {})
-        refresh = obj._config.refresh_interval
+        refresh = obj.config.refresh_interval
         entry = cache.get(key)
         if entry is None or (refresh is not None and time.time() - entry[0] > refresh):
             entry = (time.time(), func(*args, **kwargs))  # if this raises, the cache is left as it was
         cache.pop(key, None)
         cache[key] = entry  # (re-)inserting marks it as the most recently used
-        trim_cache(cache, obj._config.cache_size)
+        trim_cache(cache, obj.config.cache_size)
         return entry[1]
 
     return wrapper

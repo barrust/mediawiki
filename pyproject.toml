@@ -66,6 +66,12 @@ ignore = ["D105", "D107", "D403"]
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
+[tool.ty.environment]
+python-version = "3.10"
+
+[tool.ty.src]
+include = ["mediawiki"]
+
 [tool.ruff.lint.per-file-ignores]
 # docstring rules apply to the library only
 "tests/**" = ["D"]

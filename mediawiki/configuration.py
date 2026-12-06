@@ -135,16 +135,19 @@ class Configuration:
         timeout (float|None): Seconds to wait for a response; None for no timeout
         rate_limit (float|None): Minimum seconds between requests; None (or 0) for no limit
         category_prefix (str): The site's category namespace name, e.g. "Category" or "Kategorie"
-        user_agent (str): User-Agent header; set one that identifies your application
+        user_agent (str): User-Agent header; set one that identifies your application and how to contact you, as
+            the MediaWiki API asks (https://www.mediawiki.org/wiki/API:Etiquette)
         proxies (dict|None): Proxies passed to the requests library
         verify_ssl (bool|str): Verify TLS certificates, or the path to a CA bundle
-        http_auth (tuple|callable|None): HTTP authentication passed to the requests library
+        http_auth (tuple|collections.abc.Callable|None): HTTP authentication passed to the requests library
         use_cache (bool): Cache the results of search, summary and similar methods
         cache_ttl (float|None): Seconds a cached result stays valid before it's fetched again; None to keep it
         cache_size (int|None): Most cached results kept per method (least recently used dropped first); None for
             no limit
+
     Raises:
         ValueError: if a setting has an invalid value
+        TypeError: if a setting name passed to the constructor isn't one of these (AttributeError when assigning)
     """
 
     timeout: float | None = 15.0

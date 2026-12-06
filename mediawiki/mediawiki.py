@@ -33,20 +33,35 @@ class MediaWiki:
     """MediaWiki API Wrapper Instance.
 
     Args:
-        url (str): API URL of the MediaWiki site; defaults to Wikipedia. `{lang}` is replaced by `lang`
+        url (str): API URL of the MediaWiki site; defaults to Wikipedia. `{lang}` in the URL is replaced by `lang`;
+            a URL without it is used as given
         lang (str): Language code of the site, e.g. "en" or "zh-min-nan"
         config (Configuration|None): Settings for this site; copied, so the object passed in isn't changed
-        username (str|None): The username to log in with (use a bot password; see :py:func:`login`)
+        username (str|None): The username to log in with; see :py:func:`login`
         password (str|None): The password to log in with
-        **settings: Any :py:class:`mediawiki.Configuration` setting, e.g. `timeout=5`; applied on top of `config`
+        **settings: :py:class:`mediawiki.Configuration` settings, applied on top of `config`: `timeout`,
+            `rate_limit`, `category_prefix`, `user_agent`, `proxies`, `verify_ssl`, `http_auth`, `use_cache`,
+            `cache_ttl` and `cache_size`
+
+    Attributes:
+        config (Configuration): The settings used for every request. Change them here, e.g.
+            `wiki.config.timeout = 30`; changes apply to the next request.
+
     Raises:
         :py:func:`mediawiki.exceptions.MediaWikiAPIURLError`: if the site can't be reached or isn't a MediaWiki API
         :py:func:`mediawiki.exceptions.MediaWikiLoginError`: if logging in fails
         ValueError: if `lang` or a setting is invalid
         TypeError: if a setting name isn't a :py:class:`mediawiki.Configuration` setting
+
     Note:
-        Change settings through :py:attr:`config` (e.g. `wiki.config.timeout = 30`); changes apply to the next
-        request. To switch to another site or language, use :py:func:`set_api_url`.
+        The MediaWiki API asks every client to send a User-Agent that identifies the application and how to contact
+        its owner, rather than the library's generic default; Wikimedia sites may block clients that don't identify
+        themselves. Set it with `user_agent`, e.g.
+        `MediaWiki(user_agent="my-app/1.0 (https://example.org; me@example.org)")`. See
+        https://www.mediawiki.org/wiki/API:Etiquette and https://meta.wikimedia.org/wiki/User-Agent_policy
+
+    Note:
+        To switch to another site or language, use :py:func:`set_api_url`.
     """
 
     __slots__ = [
@@ -132,7 +147,9 @@ class MediaWiki:
 
     @property
     def base_url(self) -> str:
-        """str: Base URL for the MediaWiki site.
+        """str: The site's server address, as reported by the site.
+
+        For Wikipedia in English this is https://en.wikipedia.org
 
         Note:
             Not settable
@@ -150,10 +167,12 @@ class MediaWiki:
 
     @property
     def language(self) -> str:
-        """str: The language code of the site.
+        """str: The language code given for the site.
 
         Note:
             Not settable; see :py:func:`mediawiki.MediaWiki.set_api_url`
+        Note:
+            It only fills `{lang}` in the API URL; for a URL without `{lang}` it isn't read from the site
         """
         return self._lang
 
@@ -168,11 +187,11 @@ class MediaWiki:
 
     @property
     def memoized(self) -> dict[Any, Any]:
-        """dict: Return the memoize cache.
+        """dict: The cached results of memoized methods, keyed by method name.
 
         Note:
-            Not settable; see
-            :py:func:`mediawiki.MediaWiki.clear_memoized`
+            Not settable; see :py:func:`mediawiki.MediaWiki.clear_memoized` and the `use_cache`, `cache_ttl` and
+            `cache_size` settings
         """
         return self._cache
 
@@ -189,8 +208,8 @@ class MediaWiki:
             :py:func:`mediawiki.exceptions.MediaWikiLoginError`: if unable to login
 
         Note:
-            Per the MediaWiki API, one should use the `bot password`; \
-                see https://www.mediawiki.org/wiki/API:Login for more information
+            Per the MediaWiki API, one should use a bot password; see https://www.mediawiki.org/wiki/API:Login
+            for more information
         """
         # get login token
         params = {
@@ -236,14 +255,17 @@ class MediaWiki:
         """Set the API URL and language.
 
         Args:
-            api_url (str): API URL to use
-            lang (str): Language of the API URL
-            username (str): The username, if needed, to log into the MediaWiki site
-            password (str): The password, if needed, to log into the MediaWiki site
+            api_url (str): API URL to use; `{lang}` in the URL is replaced by `lang`
+            lang (str): Language code of the site
+            username (str|None): The username, if needed, to log into the MediaWiki site
+            password (str|None): The password, if needed, to log into the MediaWiki site
         Raises:
-            :py:func:`mediawiki.exceptions.MediaWikiAPIURLError`: if the \
-                url is not a valid MediaWiki site or login fails
+            :py:func:`mediawiki.exceptions.MediaWikiAPIURLError`: if the url is not a valid MediaWiki site
+            :py:func:`mediawiki.exceptions.MediaWikiLoginError`: if logging in fails
             ValueError: if `lang` is not a language code (such as `en` or `zh-min-nan`)
+
+        Note:
+            The settings in :py:attr:`config` are kept; the cache and any login are cleared
         """
         new_lang = validate_lang(lang)  # before changing anything; it becomes part of the URL's host name
         old_api_url, old_lang = self._api_url, self._lang
@@ -284,10 +306,13 @@ class MediaWiki:
     # non-setup functions
     @property
     def supported_languages(self) -> dict[str, str]:
-        """dict: All supported language prefixes on the MediaWiki site.
+        """dict: Language codes the site's MediaWiki software supports, mapped to the languages' names.
 
         Note:
-            Not Settable
+            Not settable
+        Note:
+            These are the software's languages, not the site's editions; see
+            :py:attr:`mediawiki.MediaWiki.available_languages`
         """
         if self.__supported_languages is None:
             res = self.wiki_request({"meta": "siteinfo", "siprop": "languages"})
@@ -301,7 +326,7 @@ class MediaWiki:
         """dict: Whether each supported language has an edition of this wiki, keyed by language code.
 
         Note:
-            Not Settable
+            Not settable
         Note:
             Based on the language editions listed in the site's interwiki map, so it works for any MediaWiki site
             and takes a single request. Some editions live under a different subdomain than their language code
@@ -319,7 +344,11 @@ class MediaWiki:
 
     @property
     def logged_in(self) -> bool:
-        """bool: Returns if logged into the MediaWiki site."""
+        """bool: Whether the session is logged in to the site.
+
+        Note:
+            Not settable; see :py:func:`mediawiki.MediaWiki.login`
+        """
         return self._is_logged_in
 
     def random(self, pages: int = 1) -> str | list[str]:
@@ -328,7 +357,9 @@ class MediaWiki:
         Args:
             pages (int): Number of random pages to return
         Returns:
-            list or int: A list of random page titles or a random page title if pages = 1
+            str or list: A random page title if `pages` is 1; a list of page titles otherwise
+        Raises:
+            ValueError: if `pages` is less than 1
         """
         if pages is None or pages < 1:
             raise ValueError("Number of pages must be greater than 0")
@@ -342,15 +373,15 @@ class MediaWiki:
 
     @memoize
     def allpages(self, query: str = "", results: int = 10) -> list[str]:
-        """Request all pages from mediawiki instance.
+        """List page titles in alphabetical order.
 
         Args:
-            query (str): Search string to use for pulling pages
+            query (str): The title to start listing from; an empty string starts at the beginning
             results (int): The number of pages to return
         Returns:
-            list: The pages that meet the search query
+            list: Page titles, starting with `query` or the first title after it
         Note:
-            Could add ability to continue past the limit of 500
+            At most 500 titles are returned
         """
         max_pull = 500
         limit = min(results, max_pull) if results is not None else max_pull
@@ -366,16 +397,19 @@ class MediaWiki:
     def search(
         self, query: str, results: int = 10, suggestion: bool = False
     ) -> list[str] | tuple[list[str], str | None]:
-        """Search for similar titles.
+        """Search the site for pages matching the query.
 
         Args:
-            query (str): Page title
-            results (int): Number of pages to return
-            suggestion (bool): Use suggestion
+            query (str): Text to search for
+            results (int): Number of pages to return; **None** for the maximum
+            suggestion (bool): Also return the site's "did you mean" suggestion
         Returns:
-            tuple or list: tuple (list results, suggestion) if suggestion is **True**; list of results otherwise
+            list or tuple: The matching page titles; if `suggestion` is **True**, a tuple of (titles, suggestion),
+            where the suggestion is **None** when the site has none
+        Raises:
+            ValueError: if `query` is empty
         Note:
-            Could add ability to continue past the limit of 500
+            At most 500 titles are returned
         """
         self._check_query(query, "Query must be specified")
 
@@ -404,12 +438,12 @@ class MediaWiki:
 
     @memoize
     def suggest(self, query: str) -> str | None:
-        """Gather suggestions based on the provided title or None if no suggestions found.
+        """Suggest a page title for the query.
 
         Args:
-            query (str): Page title
+            query (str): Page title or text to search for
         Returns:
-            String or None: Suggested page title or **None** if no suggestion found
+            str or None: The top search result, else the site's "did you mean" suggestion, else **None**
         """
         res, suggest = self.search(query, results=1, suggestion=True)
         if res:
@@ -429,20 +463,20 @@ class MediaWiki:
         """Search for pages that relate to the provided geocoords or near the page.
 
         Args:
-            latitude (Decimal or None): Latitude geocoord; must be coercible to decimal
-            longitude (Decimal or None): Longitude geocoord; must be coercible to decimal
-            radius (int): Radius around page or geocoords to pull back; in meters
-            title (str): Page title to use as a geocoordinate; this has precedence over lat/long
+            latitude (decimal.Decimal|float|None): Latitude; must be convertible to a Decimal
+            longitude (decimal.Decimal|float|None): Longitude; must be convertible to a Decimal
+            radius (int): Radius around the page or coordinates to search, in meters
+            title (str|None): Page title to use as the center; this has precedence over latitude and longitude
             auto_suggest (bool): Auto-suggest the page title
-            results (int): Number of pages within the radius to return
+            results (int): Number of pages within the radius to return; **None** for the maximum
         Returns:
             list: A listing of page titles
-        Note:
-            The Geosearch API does not support pulling more than the maximum of 500
-        Note:
-            If the page doesn't match the provided title, try setting auto_suggest to `False`
         Raises:
             ValueError: If either the passed latitude or longitude are not coercible to a Decimal
+        Note:
+            Requires the GeoData extension; at most 500 titles are returned
+        Note:
+            If the page doesn't match the provided title, try setting auto_suggest to `False`
         """
 
         def test_lat_long(val):
@@ -487,14 +521,14 @@ class MediaWiki:
 
         Args:
             query (str): Title to search for
-            results (int): Number of pages within the radius to return
+            results (int): Number of results to return; **None** for the maximum
             redirect (bool): If **False** return the redirect itself, otherwise resolve redirects
         Returns:
-            List: List of results that are stored in a tuple (Title, Summary, URL)
-
-        Note:
-            The Opensearch API does not support pulling more than the maximum of 500
+            list: Results as (title, summary, URL) tuples; most sites leave the summary empty
         Raises:
+            ValueError: if `query` is empty
+        Note:
+            At most 500 results are returned
         """
         self._check_query(query, "Query must be specified")
         max_pull = 500
@@ -520,17 +554,17 @@ class MediaWiki:
 
         Args:
             prefix (str): Prefix string to use for search
-            results (int): Number of pages with the prefix to return
+            results (int): Number of pages with the prefix to return; **None** for the maximum
         Returns:
             list: List of page titles
+        Raises:
+            ValueError: if `prefix` is empty
         Note:
-            **Per the documentation:** "The purpose of this module is \
-                similar to action=opensearch: to take user input and provide \
-                the best-matching titles. Depending on the search engine \
-                backend, this might include typo correction, redirect \
-                avoidance, or other heuristics."
+            **Per the documentation:** "The purpose of this module is similar to action=opensearch: to take user
+            input and provide the best-matching titles. Depending on the search engine backend, this might include
+            typo correction, redirect avoidance, or other heuristics."
         Note:
-            Could add ability to continue past the limit of 500
+            At most 500 titles are returned
         """
         self._check_query(prefix, "Prefix must be specified")
 
@@ -560,9 +594,11 @@ class MediaWiki:
             redirect (bool): Use page redirect on title before summarizing
         Returns:
             str: The summarized results of the page
+        Raises:
+            :py:func:`mediawiki.exceptions.PageError`: if the page does not exist
+            :py:func:`mediawiki.exceptions.DisambiguationError`: if the title is a disambiguation page
         Note:
-            Precedence for parameters: sentences then chars; if both are \
-                0 then the entire first section is returned
+            Precedence for parameters: sentences then chars; if both are 0 then the entire first section is returned
         Note:
             If the page doesn't match the provided title, try setting auto_suggest to `False`
         """
@@ -573,15 +609,18 @@ class MediaWiki:
     def categorymembers(
         self, category: str, results: int = 10, subcategories: bool = True
     ) -> list[str] | tuple[list[str], list[str]]:
-        """Get information about a category: pages and subcategories.
+        """Get the members of a category: pages and subcategories.
 
         Args:
-            category (str): Category name
-            results (int): Number of result
+            category (str): Category name, without the category prefix (see the `category_prefix` setting)
+            results (int): Number of members to return
             subcategories (bool): Include subcategories (**True**) or not (**False**)
 
         Returns:
-            Tuple or List: Either a tuple ([pages], [subcategories]) or just the list of pages
+            list or tuple: A tuple of ([pages], [subcategories]) if `subcategories` is **True**; otherwise the list
+            of pages
+        Raises:
+            ValueError: if `category` is empty
         Note:
             Set results to **None** to get all results
         """
@@ -636,14 +675,16 @@ class MediaWiki:
 
         return (pages, subcats) if subcategories else pages
 
-    def categorytree(self, category: str, depth: int = 5) -> dict[str, Any]:
+    def categorytree(self, category: str | list[str], depth: int | None = 5) -> dict[str, Any]:
         """Generate the Category Tree for the given categories.
 
         Args:
-            category(str or list of strings): Category name(s)
-            depth(int): Depth to traverse the tree
+            category (str or list): Category name, or a list of names, without the category prefix
+            depth (int|None): Depth to traverse the tree
         Returns:
             dict: Category tree structure
+        Raises:
+            ValueError: if `category` is empty or `depth` is less than 1
         Note:
             Set depth to **None** to get the whole tree
         Note:
@@ -682,14 +723,17 @@ class MediaWiki:
             auto_suggest (bool): **True:** Allow page title auto-suggest
             redirect (bool): **True:** Follow page redirects
             preload (bool): **True:** Load most page properties
+        Returns:
+            MediaWikiPage: The page
         Raises:
             ValueError: when title is blank or None and no pageid is provided
-        Raises:
             :py:func:`mediawiki.exceptions.PageError`: if page does not exist
+            :py:func:`mediawiki.exceptions.DisambiguationError`: if the page is a disambiguation page
+            :py:func:`mediawiki.exceptions.RedirectError`: if the page redirects and `redirect` is **False**
         Note:
             Title takes precedence over pageid if both are provided
         Note:
-            With auto_suggest, the exact title is tried first; search suggestions are only used when no page \
+            With auto_suggest, the exact title is tried first; search suggestions are only used when no page
             with that title exists
         """
         if (title is None or title.strip() == "") and pageid is None:
@@ -710,15 +754,21 @@ class MediaWiki:
         return MediaWikiPage(self, pageid=pageid, redirect=redirect, preload=preload)
 
     def wiki_request(self, params: dict[str, Any]) -> dict[Any, Any]:
-        """Make a request to the MediaWiki API using the given search parameters.
+        """Make a request to the MediaWiki API using the given parameters.
 
         Args:
-            params (dict): Request parameters
+            params (dict): Request parameters; `format` is set to `json`, and `action` defaults to `query`
         Returns:
-            A parsed dict of the JSON response
+            dict: The parsed JSON response
+        Raises:
+            :py:func:`mediawiki.exceptions.HTTPTimeoutError`: if the site is overloaded (HTTP 429 or 5xx)
+            :py:func:`mediawiki.exceptions.MediaWikiForbidden`: if the site refuses the request (HTTP 403 or a
+                bot-protection challenge)
+            :py:func:`mediawiki.exceptions.MediaWikiException`: if the response isn't JSON
+            requests.exceptions.RequestException: for network errors, including the `timeout` setting expiring
         Note:
-            Useful when wanting to query the MediaWiki site for some \
-                value that is not part of the wrapper API
+            Useful when wanting to query the MediaWiki site for some value that is not part of the wrapper API.
+            The request uses the settings in :py:attr:`config`, including the rate limit
         """
         params["format"] = "json"
         if "action" not in params:
@@ -820,7 +870,13 @@ class MediaWiki:
             raise ValueError(msg)
 
     def __cat_tree_rec(
-        self, cat: str, depth: int, tree: dict[str, Any], level: int, categories: dict[str, Any], links: dict[str, Any]
+        self,
+        cat: str,
+        depth: int | None,
+        tree: dict[str, Any],
+        level: int,
+        categories: dict[str, Any],
+        links: dict[str, Any],
     ):
         """Recursive function to build out the tree."""
         tree[cat] = {}

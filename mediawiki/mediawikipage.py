@@ -9,7 +9,8 @@ from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
 
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup
+from bs4.element import NavigableString, Tag
 
 from mediawiki.exceptions import (
     ODD_ERROR_MESSAGE,
@@ -83,6 +84,22 @@ def html_to_text(html: str) -> str:
     return text.strip()
 
 
+def _attr(tag: Tag, name: str) -> str | None:
+    """Return a tag attribute as a string; multi-valued attributes (e.g. `class`) are joined with spaces."""
+    value = tag.get(name)
+    if value is None or isinstance(value, str):
+        return value
+    return " ".join(value)
+
+
+def _classes(tag: Tag) -> list[str]:
+    """Return a tag's CSS classes as a list."""
+    value = tag.get("class")
+    if value is None:
+        return []
+    return [value] if isinstance(value, str) else list(value)
+
+
 def _absolute_src(src: str, base_url: str) -> str:
     """Make an image src absolute."""
     if src.startswith("//"):
@@ -102,13 +119,20 @@ class MediaWikiPage:
         redirect (bool): **True:** Follow redirects
         preload (bool): **True:** Load most properties after getting page
         original_title (str): Not to be used from the caller; used to help follow redirects
+
+    Attributes:
+        title (str): The page's title, after following any redirect
+        pageid (int): The page's id on the site
+        url (str): The page's full URL
+        original_title (str): The title that was asked for, before any redirect
+        mediawiki (MediaWiki): The :py:class:`mediawiki.MediaWiki` object the page was loaded through
+
     Raises:
         :py:func:`mediawiki.exceptions.PageError`: if page provided does not exist
-    Raises:
         :py:func:`mediawiki.exceptions.DisambiguationError`: if page provided is a disambiguation page
-    Raises:
-        :py:func:`mediawiki.exceptions.RedirectError`: if redirect is **False** and the pageid or title \
+        :py:func:`mediawiki.exceptions.RedirectError`: if redirect is **False** and the pageid or title
             provided redirects to another page
+
     Warning:
         This should never need to be used directly! Please use :func:`mediawiki.MediaWiki.page`
     """
@@ -340,7 +364,8 @@ class MediaWikiPage:
                 "formatversion": "latest",
             }
             request = self.mediawiki.wiki_request(query_params)
-            self._wikitext = request["parse"]["wikitext"]
+            wikitext: str = request["parse"]["wikitext"]
+            self._wikitext = wikitext
         return self._wikitext
 
     @property
@@ -385,11 +410,10 @@ class MediaWikiPage:
             if info is not None and isinstance(info, Tag):
                 # "a.image" is the legacy parser markup; MediaWiki 1.40+ uses "a.mw-file-description"
                 children = info.select("a.image, a.mw-file-description")
-                self._logos.extend(
-                    _absolute_src(child.img["src"], self.mediawiki.base_url)
-                    for child in children
-                    if child.img is not None and child.img.get("src")
-                )
+                for child in children:
+                    src = _attr(child.img, "src") if child.img is not None else None
+                    if src:
+                        self._logos.append(_absolute_src(src, self.mediawiki.base_url))
         return self._logos
 
     @property
@@ -411,13 +435,7 @@ class MediaWikiPage:
             notes = self._soup.find_all("div", class_="hatnote")
             if notes is not None:
                 for note in notes:
-                    tmp = []
-                    for child in note.children:
-                        if hasattr(child, "text"):
-                            tmp.append(child.text)
-                        else:
-                            tmp.append(child)
-                    self._hatnotes.append("".join(tmp))
+                    self._hatnotes.append("".join(child.get_text() for child in note.children))
         return self._hatnotes
 
     @property
@@ -448,7 +466,7 @@ class MediaWikiPage:
 
     @property
     def coordinates(self) -> tuple[Decimal, Decimal] | None:
-        """Tuple: GeoCoordinates of the place referenced as a (lat, long) tuple, or None if not present.
+        """tuple: GeoCoordinates of the place referenced as a (lat, long) tuple of Decimals, or None if not present.
 
         Note:
             Not settable
@@ -529,7 +547,11 @@ class MediaWikiPage:
 
     @property
     def preview(self) -> dict[str, str]:
-        """dict: Page preview information that builds the preview hover."""
+        """dict: Page preview information that builds the preview hover.
+
+        Note:
+            Not settable
+        """
         if self._preview is None:
             params = {
                 "action": "query",
@@ -545,7 +567,8 @@ class MediaWikiPage:
                 "titles": self.title,
             }
             raw = self.mediawiki.wiki_request(params)
-            self._preview = raw.get("query", {}).get("pages", [])[0]
+            preview: dict[str, str] = raw.get("query", {}).get("pages", [])[0]
+            self._preview = preview
         return self._preview
 
     @property
@@ -611,7 +634,7 @@ class MediaWikiPage:
         Note:
             Leaf nodes are empty OrderedDict objects
         Note:
-            Not Settable
+            Not settable
         """
         if self._table_of_contents is None:
             self._parse_sections()
@@ -623,14 +646,13 @@ class MediaWikiPage:
         """Plain text section content.
 
         Args:
-            section_title (str): Name of the section to pull or None for the header section
+            section_title (str|None): Name of the section to pull or None for the header section
         Returns:
-            str: The content of the section
+            str or None: The content of the section; **None** if the section isn't found or is empty
         Note:
             Use **None** if the header section is desired
         Note:
-            Returns **None** if section title is not found; only text between title and next \
-                section or sub-section title is returned
+            Only the text between the title and the next section or sub-section title is returned
         Note:
             Side effect is to also pull the content which can be slow
         Note:
@@ -649,12 +671,12 @@ class MediaWikiPage:
             end = headings[position + 1][0] if position + 1 < len(headings) else len(content)
         return content[start:end].strip() or None
 
-    def parse_section_links(self, section_title: str) -> list[tuple[str, str]] | None:
+    def parse_section_links(self, section_title: str | None) -> list[tuple[str, str]] | None:
         """Parse all links within a section.
 
         Args:
-            section_title (str): Name of the section to pull or, if  None is provided, \
-                the links between the main heading and the first section
+            section_title (str|None): Name of the section to pull or, if None is provided, the links between the
+                main heading and the first section
         Returns:
             list: List of (title, url) tuples
         Note:
@@ -680,7 +702,7 @@ class MediaWikiPage:
         id_tag = None
         for headline in self._headlines():
             if headline.get_text().strip().lower() == tmp_sec_title:
-                id_tag = headline.get("id")
+                id_tag = _attr(headline, "id")
                 break
 
         return self._parse_section_links(id_tag) if id_tag is not None else None
@@ -752,7 +774,7 @@ class MediaWikiPage:
         html = self._parsed_html(pageid)
 
         lis = BeautifulSoup(html, "html.parser").find_all("li")
-        filtered_lis = [li for li in lis if "tocsection" not in "".join(li.get("class", []))]
+        filtered_lis = [li for li in lis if "tocsection" not in "".join(_classes(li))]
         may_refer_to = [li.a.get_text() for li in filtered_lis if li.a]
 
         disambiguation = []
@@ -760,8 +782,9 @@ class MediaWikiPage:
             item = lis_item.find_all("a")
             one_disambiguation = {}
             one_disambiguation["description"] = lis_item.text
-            if item and item[0].has_attr("title"):
-                one_disambiguation["title"] = item[0]["title"]
+            title = _attr(item[0], "title") if item else None
+            if title is not None:
+                one_disambiguation["title"] = title
             else:
                 # these are non-linked records so double up the text
                 one_disambiguation["title"] = lis_item.text
@@ -793,8 +816,9 @@ class MediaWikiPage:
         if redirects["from"] != from_title:
             raise MediaWikiException(ODD_ERROR_MESSAGE)
 
-        # change the title and reload the whole object
-        self.__init__(  # type: ignore
+        # change the title and reload the whole object (type(self) keeps a subclass's __init__)
+        type(self).__init__(
+            self,
             self.mediawiki,
             title=redirects["to"],
             redirect=redirect,
@@ -850,15 +874,13 @@ class MediaWikiPage:
             if root is None or not isinstance(root, Tag) or root.parent is None:
                 return all_links
             # legacy: <h2><span id=..>; new: <div class="mw-heading"><h2 id=..>
-            anchor = root.parent if root.name == "span" or "mw-heading" in (root.parent.get("class") or []) else root
+            anchor = root.parent if root.name == "span" or "mw-heading" in _classes(root.parent) else root
             candidates = anchor.next_siblings
 
         for node in candidates:
             if not isinstance(node, Tag) or node.get("role", "") == "navigation":
                 continue
-            classes = node.get("class", [])
-            if not isinstance(classes, list):
-                classes = [classes if classes else ""]
+            classes = _classes(node)
             if "infobox" in classes:
                 continue
 

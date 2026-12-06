@@ -35,6 +35,7 @@ extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.napoleon",
     "sphinx.ext.doctest",
+    "sphinx.ext.intersphinx",
     "sphinx.ext.coverage",
     "sphinx.ext.viewcode",
     "sphinx.ext.githubpages",
@@ -42,6 +43,15 @@ extensions = [
 ]
 
 napoleon_use_admonition_for_notes = True
+
+# link standard library and requests types (e.g. Decimal, Callable) to their documentation
+intersphinx_mapping = {
+    "python": ("https://docs.python.org/3", None),
+    "requests": ("https://requests.readthedocs.io/en/latest", None),
+}
+
+# show Decimal rather than decimal.Decimal; links still point at the full name
+python_use_unqualified_type_names = True
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]

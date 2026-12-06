@@ -87,8 +87,7 @@ class RedirectError(MediaWikiBaseException):
     Args:
         title (str): Title of the page that redirected
     Note:
-        This should only occur if both auto_suggest and redirect \
-            are set to **False**
+        This should only occur if both auto_suggest and redirect are set to **False**
     """
 
     def __init__(self, title: str):
@@ -110,11 +109,9 @@ class DisambiguationError(MediaWikiBaseException):
         title (str): Title that resulted in a disambiguation page
         may_refer_to (list): List of possible titles
         url (str): Full URL to the disambiguation page
-        details (dict): A list of dictionaries with more information of \
-                            possible results
+        details (list|None): A list of dictionaries with more information on the possible results
     Note:
-        `options` only includes titles that link to valid \
-            MediaWiki pages
+        `options` only includes titles that link to valid MediaWiki pages
     """
 
     def __init__(self, title: str, may_refer_to: list[str], url: str, details: list[dict] | None = None):
@@ -154,7 +151,7 @@ class DisambiguationError(MediaWikiBaseException):
 
 
 class HTTPTimeoutError(MediaWikiBaseException):
-    """Exception raised when a request to the Mediawiki site times out.
+    """Exception raised when the MediaWiki site is overloaded or reports a timeout (HTTP 429 or 5xx).
 
     Args:
         query (str): The query that timed out
@@ -164,8 +161,8 @@ class HTTPTimeoutError(MediaWikiBaseException):
         self._query = query
         msg = (
             f'Searching for "{self.query}" resulted in a timeout. '
-            "Try again in a few seconds, and ensure you have rate limiting "
-            "set to True."
+            "Try again in a few seconds, and consider setting rate_limit "
+            "(the minimum seconds between requests)."
         )
         super().__init__(msg)
 
@@ -197,8 +194,7 @@ class MediaWikiGeoCoordError(MediaWikiBaseException):
     """Exceptions to handle GeoData exceptions.
 
     Args:
-        error (str): Error message from the MediaWiki site related to \
-                         GeoCoordinates
+        error (str): Error message from the MediaWiki site related to GeoCoordinates
     """
 
     def __init__(self, error: str):
@@ -254,7 +250,11 @@ class MediaWikiLoginError(MediaWikiBaseException):
 
 
 class MediaWikiForbidden(MediaWikiBaseException):
-    """Exception raised when a forbidden status code is returned."""
+    """Exception raised when the site refuses a request (HTTP 403 or a bot-protection challenge).
+
+    Args:
+        error (str): Why the request was refused
+    """
 
     def __init__(self, error: str):
         self._error = error

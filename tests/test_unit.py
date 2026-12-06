@@ -61,8 +61,8 @@ class TestExceptions(unittest.TestCase):
         self.assertEqual(err.query, "query")
         self.assertEqual(
             err.message,
-            'Searching for "query" resulted in a timeout. Try again in a few seconds, and ensure you have rate '
-            "limiting set to True.",
+            'Searching for "query" resulted in a timeout. Try again in a few seconds, and consider setting '
+            "rate_limit (the minimum seconds between requests).",
         )
 
     def test_api_url_error(self):

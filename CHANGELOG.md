@@ -3,6 +3,7 @@
 ## Unreleased
 
 * Type hints are checked with [ty](https://docs.astral.sh/ty/) in CI, and the remaining type errors are fixed (the package ships `py.typed`)
+* The API documentation lists every public method and attribute, including `MediaWiki.config`, and incorrect docstrings are fixed (e.g. `random()`, `allpages()`, `opensearch()`); `HTTPTimeoutError`'s message now points to the `rate_limit` setting
 * Packaging metadata moved from `setup.cfg`/`setup.py` to `pyproject.toml`; building no longer needs the runtime dependencies, and install with `pip install .`
 * **Breaking:** settings moved to a public `Configuration`, available as `MediaWiki.config`
   * `MediaWiki(url, lang, *, config=None, username=None, password=None, **settings)`: every argument after `url` and `lang` is keyword-only, and `settings` are `Configuration` fields

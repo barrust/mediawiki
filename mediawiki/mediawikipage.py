@@ -119,13 +119,20 @@ class MediaWikiPage:
         redirect (bool): **True:** Follow redirects
         preload (bool): **True:** Load most properties after getting page
         original_title (str): Not to be used from the caller; used to help follow redirects
+
+    Attributes:
+        title (str): The page's title, after following any redirect
+        pageid (int): The page's id on the site
+        url (str): The page's full URL
+        original_title (str): The title that was asked for, before any redirect
+        mediawiki (MediaWiki): The :py:class:`mediawiki.MediaWiki` object the page was loaded through
+
     Raises:
         :py:func:`mediawiki.exceptions.PageError`: if page provided does not exist
-    Raises:
         :py:func:`mediawiki.exceptions.DisambiguationError`: if page provided is a disambiguation page
-    Raises:
-        :py:func:`mediawiki.exceptions.RedirectError`: if redirect is **False** and the pageid or title \
+        :py:func:`mediawiki.exceptions.RedirectError`: if redirect is **False** and the pageid or title
             provided redirects to another page
+
     Warning:
         This should never need to be used directly! Please use :func:`mediawiki.MediaWiki.page`
     """
@@ -459,7 +466,7 @@ class MediaWikiPage:
 
     @property
     def coordinates(self) -> tuple[Decimal, Decimal] | None:
-        """Tuple: GeoCoordinates of the place referenced as a (lat, long) tuple, or None if not present.
+        """tuple: GeoCoordinates of the place referenced as a (lat, long) tuple of Decimals, or None if not present.
 
         Note:
             Not settable
@@ -540,7 +547,11 @@ class MediaWikiPage:
 
     @property
     def preview(self) -> dict[str, str]:
-        """dict: Page preview information that builds the preview hover."""
+        """dict: Page preview information that builds the preview hover.
+
+        Note:
+            Not settable
+        """
         if self._preview is None:
             params = {
                 "action": "query",
@@ -623,7 +634,7 @@ class MediaWikiPage:
         Note:
             Leaf nodes are empty OrderedDict objects
         Note:
-            Not Settable
+            Not settable
         """
         if self._table_of_contents is None:
             self._parse_sections()
@@ -635,14 +646,13 @@ class MediaWikiPage:
         """Plain text section content.
 
         Args:
-            section_title (str): Name of the section to pull or None for the header section
+            section_title (str|None): Name of the section to pull or None for the header section
         Returns:
-            str: The content of the section
+            str or None: The content of the section; **None** if the section isn't found or is empty
         Note:
             Use **None** if the header section is desired
         Note:
-            Returns **None** if section title is not found; only text between title and next \
-                section or sub-section title is returned
+            Only the text between the title and the next section or sub-section title is returned
         Note:
             Side effect is to also pull the content which can be slow
         Note:
@@ -661,12 +671,12 @@ class MediaWikiPage:
             end = headings[position + 1][0] if position + 1 < len(headings) else len(content)
         return content[start:end].strip() or None
 
-    def parse_section_links(self, section_title: str) -> list[tuple[str, str]] | None:
+    def parse_section_links(self, section_title: str | None) -> list[tuple[str, str]] | None:
         """Parse all links within a section.
 
         Args:
-            section_title (str): Name of the section to pull or, if  None is provided, \
-                the links between the main heading and the first section
+            section_title (str|None): Name of the section to pull or, if None is provided, the links between the
+                main heading and the first section
         Returns:
             list: List of (title, url) tuples
         Note:

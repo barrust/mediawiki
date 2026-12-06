@@ -1,11 +1,10 @@
 # MediaWiki Changelog
 
-## Unreleased
+## Version 0.8.0
 
-* Type hints are checked with [ty](https://docs.astral.sh/ty/) in CI, and the remaining type errors are fixed (the package ships `py.typed`)
-* The API documentation lists every public method and attribute, including `MediaWiki.config`, and incorrect docstrings are fixed (e.g. `random()`, `allpages()`, `opensearch()`); `HTTPTimeoutError`'s message now points to the `rate_limit` setting
-* Packaging metadata moved from `setup.cfg`/`setup.py` to `pyproject.toml`; building no longer needs the runtime dependencies, and install with `pip install .`
-* **Breaking:** settings moved to a public `Configuration`, available as `MediaWiki.config`
+### Breaking changes
+
+* Settings moved to a public `Configuration`, available as `MediaWiki.config`
   * `MediaWiki(url, lang, *, config=None, username=None, password=None, **settings)`: every argument after `url` and `lang` is keyword-only, and `settings` are `Configuration` fields
   * Durations are numbers of seconds: `timeout`, `rate_limit` and `cache_ttl`
   * Changes to `wiki.config` apply to the next request; invalid values raise `ValueError` instead of falling back to a default, and misspelled settings raise
@@ -23,20 +22,31 @@
     | `wiki.language = "fr"` | `wiki.set_api_url(lang="fr")` (`language` is read-only) |
     | `MediaWiki(url, "en", 15.0)` (positional settings) | `MediaWiki(url, "en", timeout=15.0)` |
     | `from mediawiki.configuraton import ...` (misspelled module) | `from mediawiki import Configuration`, or `mediawiki.configuration` |
-* `use_cache=False` in the configuration is no longer ignored in favor of the default
+* Require Python 3.10 or newer; tested on 3.10 - 3.15
+
+### Security
+
+* The configuration's `repr()` masks `password` and `http_auth` instead of printing them
+* The language must be a language code such as `en` or `zh-min-nan`; anything else raises `ValueError` before a request is made. It becomes part of the API host name, so a value such as `evil.example/x?` could send requests, with any HTTP credentials, to another host
+
+### New
+
+* `MediaWikiPage.preview` includes page view counts; [PR #150](https://github.com/barrust/mediawiki/pull/150) Thanks [JBocage](https://github.com/JBocage)
 * Add `cache_size` (default 1000): the most cached results kept per method, dropping the least recently used; `None` for no limit. Previously the cache grew without bound
-* Cached results are keyed on the arguments matched to the method's parameters: `search("x", 5)` and `search("x", results=5)` now share one cache entry, and arguments that only look alike as text (`5` and `"5"`) no longer share one
 * `available_languages` reads the wiki's language editions from its interwiki map: one request instead of one site per supported language (~575 on Wikipedia), and it works for any MediaWiki site rather than always checking Wikipedia
-* `html` and disambiguation details use `action=parse`; the `rvparse` option they used is deprecated in MediaWiki (the HTML is unchanged)
-* Security: the configuration's `repr()` masks `password` and `http_auth` instead of printing them
-* Security: the language must be a language code such as `en` or `zh-min-nan`; anything else raises `ValueError` before a request is made. It becomes part of the API host name, so a value such as `evil.example/x?` could send requests, with any HTTP credentials, to another host
-* **Require Python 3.10 or newer**; tested on 3.10 - 3.15
-* Use [ruff](https://docs.astral.sh/ruff/) for linting and formatting instead of black and flake8; type hints use the Python 3.10 syntax (`list[str]`, `str | None`) and docstrings are checked against the Google style
+* Type hints are checked with [ty](https://docs.astral.sh/ty/) in CI, and the remaining type errors are fixed (the package ships `py.typed`)
+* The API documentation lists every public method and attribute, including `MediaWiki.config`, and incorrect docstrings are fixed (e.g. `random()`, `allpages()`, `opensearch()`); `HTTPTimeoutError`'s message now points to the `rate_limit` setting
+
+### Fixes
+
 * Fix use with non-Wikimedia sites
   * `page()` with `auto_suggest` now tries the exact title first and only falls back to a search suggestion when no such page exists; the top search hit is often a different page on wikis without CirrusSearch (also used by `geosearch(title=...)` and `categorytree`)
   * `content`, `summary`, `summarize()`, `sections`, `table_of_contents` and `section()` fall back to the parsed HTML when the TextExtracts extension is not installed
   * Clear errors for bot-protection challenges (e.g. Cloudflare), non-JSON responses, HTTP 429 and 5xx, instead of empty responses
   * `verify_ssl=False` and `timeout=None` are no longer ignored when passed to `MediaWiki()`
+* `use_cache=False` in the configuration is no longer ignored in favor of the default
+* Cached results are keyed on the arguments matched to the method's parameters: `search("x", 5)` and `search("x", results=5)` now share one cache entry, and arguments that only look alike as text (`5` and `"5"`) no longer share one
+* `html` and disambiguation details use `action=parse`; the `rvparse` option they used is deprecated in MediaWiki (the HTML is unchanged)
 * Support MediaWiki 1.43+ HTML in `parse_section_links()` and `logos`; `parse_section_links(None)` now stops at the first heading
 * `section()` ends a section at the next heading line; it used to stop at any `==` in the text, truncating sections that mention comparisons such as `a == b`
 * `logos` no longer prefixes a second scheme onto absolute image URLs
@@ -49,6 +59,11 @@
 * `login()` raises `MediaWikiLoginError` (when `strict`) if no login token can be retrieved
 * Printing pages and exceptions no longer fails when stdout can't encode the text
 * Fix changing `user_agent` after creation not taking effect (the session kept the old header)
+
+### Development
+
+* Packaging metadata moved from `setup.cfg`/`setup.py` to `pyproject.toml`; building no longer needs the runtime dependencies, and install with `pip install .`
+* Use [ruff](https://docs.astral.sh/ruff/) for linting and formatting instead of black and flake8; type hints use the Python 3.10 syntax (`list[str]`, `str | None`) and docstrings are checked against the Google style
 * Replace the JSON-mock test harness with tests that replay recorded HTTP traffic using [vcrpy](https://vcrpy.readthedocs.io), against Wikipedia, A Wiki of Ice and Fire, Arch Wiki, Gentoo Wiki and Coppermind
 
 ## Version 0.7.5

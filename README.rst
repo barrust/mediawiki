@@ -10,7 +10,7 @@ MediaWiki
 .. image:: https://github.com/barrust/mediawiki/workflows/Python%20package/badge.svg
     :target: https://github.com/barrust/mediawiki/actions?query=workflow%3A%22Python+package%22
     :alt: Build Status
-.. image:: https://codecov.io/gh/barrust/mediawiki/branch/master/graph/badge.svg?token=OdETiNgz9k
+.. image:: https://codecov.io/gh/barrust/mediawiki/branch/main/graph/badge.svg?token=OdETiNgz9k
     :target: https://codecov.io/gh/barrust/mediawiki
     :alt: Test Coverage
 .. image:: https://app.codacy.com/project/badge/Grade/34162198611f4aa0bde630d1dab72ce8
